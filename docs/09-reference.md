@@ -1,0 +1,187 @@
+# Expression reference
+
+Use one `expr` per read. Bind a single UTF-8 text value. Extra CQL column filters are refused even with `ALLOW FILTERING`. A partition key with `=` or `IN` requires [named partitions](02-index.md#one-partition-per-tenant), even without clustering columns. Sorted queries reject `GROUP BY`.
+
+<!-- example example -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"v":1,"filter":{"_id":{"$in":[1,2,3]},"price":{"$lt":20}},"sort":{"price":1}}');
+```
+
+```text
+id
+1
+2
+```
+
+<!-- end -->
+
+## Grammar
+
+Brackets mark optional parts. A vertical bar separates choices. Quote JSON names, include each once and omit unused commas.
+
+```text
+expression = { [v: 1], [filter: filter], [sort: order], [candidates: integer] }
+filter     = { zero or more members }
+member     = path: literal | path: { one or more tests }
+           | paths: { $match: words }
+           | $and: array of filters | $or: array of filters | $not: filter
+test       = operator: operand
+order      = {} | { path: 1 or -1 } | { text-path: string }
+           | { $search: search } | { $vector: vector }
+words      = string | { query: string, [word options] }
+search     = { path: fields, query: string, [word options], [maxExpansions: integer] }
+fields     = text-path | array of text-paths | object of text-paths and weights
+word options = [matchCriteria: "all" or "any"], [prefix: boolean], [fuzzy: edits]
+edits      = { [maxEdits: integer], [prefixLength: integer] }
+vector     = array of numbers | { $binary: base64 string }
+```
+
+Empty or omitted filters and empty conjunctions accept every valid document. Empty disjunctions accept none. Empty or omitted sorts request no order. Only vector sorts allow `candidates`. Separate `$match` paths with commas.
+
+## Operators
+
+| Name | Operand and effect |
+|---|---|
+| `$eq`, `$ne` | Literal equality or its inverse. A bare literal implies equality. |
+| `$gt`, `$gte`, `$lt`, `$lte` | Strict or inclusive lower and upper bounds of the same ordered type. |
+| `$in`, `$nin` | Array of alternatives. Match any or none. |
+| `$all`, `$size` | Nonempty array of required values, or an exact nonnegative array length. |
+| `$exists` | Boolean. Null counts as present. |
+| `$and`, `$or`, `$not` | All filters, any filter, or one inverted filter. Negating a range reverses its comparison. |
+| `$like`, `$escape` | Whole-string wildcard pattern and optional one-character escape. |
+| `$fuzzy` | Whole string, or an object with `value` and optional edit settings. Cannot be negated. |
+| `$match` | Analyzed words. Defaults to all. Must be the only operator in its object. Cannot be negated. |
+| `$search` | Sort by word score. Defaults to any. |
+| `$vector` | Sort by similarity to the supplied vector. |
+
+See [worked filters](03-filters.md), [all index options and defaults](02-index.md#choose-options) and [ranking examples](05-text.md).
+
+## Special fields
+
+- `_id` requires a one-column partition key without clustering columns. Use numbers for numeric keys, booleans for boolean keys, strings for text, ASCII, inet, date and time, hex strings starting with `0x` for blobs, strings or `$uuid` for UUIDs, and **`{"$date":1000}`** for a timestamp one second after the epoch.
+- Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, pattern or sort.
+- At the document root, `$vector`, `$vectorize` and `$lexical` allow only existence checks. A document member named `$vector` does not populate the vector column.
+- Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. For a query vector, base64 encodes big-endian 32-bit floats. This read is equivalent to the [three-number example](06-vectors.md#store-and-search).
+
+<!-- example binary -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$vector":{"$binary":"P4AAAAAAAAAAAAAA"}}}') LIMIT 3;
+```
+
+```text
+id
+1
+4
+10
+```
+
+<!-- end -->
+
+## Analyzers
+
+Both analyzer options apply across the index. Built-ins include `standard`, `simple`, `whitespace`, `stop`, `lowercase`, `keyword`, `english`, `french`, `german` and `cjk`. A custom JSON string accepts `tokenizer`, `filters` and `charFilters`. For lowercase words without accents use `{"tokenizer":{"name":"standard"},"filters":[{"name":"lowercase"},{"name":"asciifolding"}]}`.
+
+## Limits and defaults
+
+| Area | Limit in this build |
+|---|---|
+| New document | 4,000,000 UTF-8 bytes, 16 nested containers including root, 2,000 object members overall, 1,000 elements per array, 10,000 indexed values, 100,000 parsed values |
+| Paths and numbers | Document path up to 1,000 characters, number up to 100 characters and representable as a signed 64-bit integer or finite double |
+| Expression | 65,501 bytes, version 1, 64 field operators, 256 filter objects, 16 nested logical groups, 1,000 values per list |
+| Index | 64 analyzed fields including extra fields for typing |
+| Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. Vector candidates default to automatic and accept LIMIT through 1,000. |
+| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Longer tokens are skipped at indexing and refused at query time. |
+| Word options | Prefix and fuzzy off by default. Final prefix needs two characters. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
+| `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
+| String patterns | Up to 1,000 characters for LIKE and 1–64 for whole-value fuzzy. Empty or percent-only LIKE and overly complex patterns are refused. |
+
+## Permissions and index builds
+
+In addition to `SELECT`, a masked document column requires `SELECT_MASKED` or `UNMASK` on the table for every `expr` read, even when selecting only IDs. Restricting a masked partition key, including through `_id`, requires the same permission. Otherwise Cassandra denies the read.
+
+Validate old JSON before building. Invalid rows can remain unreadable through the index. Wait for schema agreement and the build on every node before [switching indexes](02-index.md#choose-options). Too few ready replicas for the chosen consistency can cause a read failure with reason 503 (`INDEX_BUILD_IN_PROGRESS`) or 6 (`INDEX_NOT_AVAILABLE`). Vector queries also need a ready vector SAI or can fail with reason 6.
+
+## Consistency and changes
+
+Set ONE, LOCAL_ONE, QUORUM, LOCAL_QUORUM or ALL in the driver. With three local replicas, LOCAL_QUORUM reads and writes overlap on at least one. ONE can see older data. Sorted queries naming partitions reject SERIAL and LOCAL_SERIAL. An unsorted single-partition read accepts them. Table-wide reads can accept them without providing linearizability.
+
+Edits replace the text cell. Reads recheck candidates. A deleted or expired document stops matching. Expiring only the vector removes it from vector rankings. On clustered tables, a batch deleting a range or partition and writing inside it needs a later timestamp on the write.
+
+Reserve ID 37. These results follow the five reads in order.
+
+<!-- example changes.cql -->
+
+```cql
+INSERT INTO guide.books (id,doc) VALUES (37,'{"title":"Trial Copy"}');
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":"Trial Copy"}}');
+UPDATE guide.books SET doc = '{"title":"Revised Copy"}' WHERE id = 37;
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":"Trial Copy"}}');
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":"Revised Copy"}}');
+DELETE doc FROM guide.books WHERE id = 37;
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"_id":37}}');
+UPDATE guide.books USING TTL 2 SET doc = '{"title":"Loan Copy"}' WHERE id = 37;
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":"Loan Copy"}}');
+```
+
+```text
+id
+37
+
+No rows
+
+id
+37
+
+No rows
+
+id
+37
+```
+
+<!-- end -->
+
+Wait three seconds and run the last check.
+
+<!-- example expired.cql -->
+
+```cql
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":"Loan Copy"}}');
+DELETE FROM guide.books WHERE id = 37;
+```
+
+```text
+No rows
+```
+
+<!-- end -->
+
+## Diagnose a refusal
+
+See the [statements](examples/queries.cql) and [overload and cost errors](08-drivers.md#handle-overload). After a restart, a refusal naming `cassandra.index.json.named_partitions` means the node needs the tenant flag.
+
+<!-- example errors -->
+
+| Server message | What to do |
+|---|---|
+| `This release does not support a sort on several paths, at path 'sort'` | Choose one order or combine results in the application. |
+| `This release does not support aggregations, at path 'aggs'` | Use CQL count(*) with a filter for each bucket. |
+| `A query on the JSON index of a table with clustering columns has to name its partitions, with = or IN for each column of the partition key` | Bind the complete partition key outside expr. |
+| `No index analyzes the path 'tags', at path 'filter.tags.$match'` | Search an analyzed path or recreate the index with it in text_paths. |
+| `$match can't be negated, at path 'filter.$not.title.$match'` | Use a positive word condition. |
+| `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
+| `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
+| `$vector has 2 numbers, but the vectors in column embedding have 3` | Check the embedding model and dimension. |
+| `The query has a LIMIT of 3 and needs at least as many candidates, not 2` | Raise candidates to LIMIT or omit candidates. |
+| `Duplicate member name, at path 'filter.tags'` | Use an explicit $and for two tests of one path. |
+| `A sort by $vector needs a LIMIT of at most 1000` | Count the filter alone. Vector search only returns a bounded list. |
+| `Unknown operator, at path 'filter.title.$not'` | Move $not outside the path. |
+| `Unknown version, the only one is 1, at path 'v'` | Omit v or send 1. |
+| `The pattern must have a character other than %, at path 'filter.title.$like'` | Supply at least one literal character. |
+
+<!-- end -->
+
+Unsupported features include phrases, explicit score boosts, minimum word counts, multiple sort keys, offsets, `after` and expression-level consistency. See [paging](04-sorting.md), [client-side fusion](06-vectors.md) and [facet counts](07-recipes.md).

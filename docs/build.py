@@ -1,0 +1,102 @@
+"""Build a static site with only local links from the Markdown guide."""
+import html
+import re
+import shutil
+import zipfile
+from pathlib import Path
+
+from examples.prereqs import check
+check('site')
+
+import markdown
+from examples.render import sync
+
+ROOT = Path(__file__).resolve().parent
+SITE = ROOT / 'site'
+PAGES = sorted(ROOT.glob('[0-9]*.md'))
+NAV = ['Quickstart', 'Index options', 'Filters', 'Sorting and paging', 'Text search',
+       'Vector search', 'Recipes', 'Drivers', 'Reference']
+
+
+def url(page):
+    return 'index.html' if page == PAGES[0] else page.stem + '.html'
+
+
+def code_block(match):
+    language, code = match.groups()
+    if language == 'cql':
+        code = re.sub(r'\b(SELECT|WHERE|CREATE|FROM|CUSTOM|INDEX|ON|AND|PRIMARY KEY|WITH OPTIONS|'
+                      r'IF NOT EXISTS|USING|LIMIT|KEYSPACE|TABLE|INSERT INTO|VALUES|UPDATE|SET|DELETE)\b',
+                      r'<b>\1</b>', code)
+    title = 'Result' if language == 'text' else language
+    if 'expression = {' in code:
+        title = 'Notation'
+    return (f'<div class="snippet {language}"><div class="bar"><span>{title}</span>'
+            f'<button class="copy" aria-label="Copy {title}">Copy</button></div>'
+            f'<pre><code>{code}</code></pre></div>')
+
+
+def page_html(page, index):
+    md = markdown.Markdown(extensions=['fenced_code', 'tables', 'toc'])
+    body = md.convert(page.read_text())
+    title = md.toc_tokens[0]['name']
+    sections = md.toc_tokens[0]['children']
+    body = re.sub(r'<pre><code class="language-(\w+)">(.*?)</code></pre>', code_block, body, flags=re.S)
+    body = body.replace('-Dcassandra.index.json.named_partitions=true',
+                        '-Dcassandra.<wbr>index.<wbr>json.<wbr>named_partitions=true')
+    for other in PAGES:
+        body = body.replace(f'href="{other.name}', f'href="{url(other)}')
+    def inline(match):
+        return '<figure>' + (ROOT / match[1]).read_text() + '</figure>'
+    body = re.sub(r'<p><img alt="[^"]*" src="([-a-z]+\.svg)" /></p>', inline, body)
+    links = ''
+    for n, item in enumerate(PAGES):
+        current = ' aria-current="page"' if item == page else ''
+        links += f'<a href="{url(item)}"{current}><span>{n + 1:02}</span>{NAV[n]}</a>'
+    contents = ''.join(f'<a href="#{s["id"]}">{s["name"]}</a>' for s in sections)
+    prev = f'<a href="{url(PAGES[index-1])}">← {NAV[index-1]}</a>' if index else ''
+    following = f'<a href="{url(PAGES[index+1])}">{NAV[index+1]} →</a>' if index+1 < len(PAGES) else ''
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{html.escape(title)} · Cassandra JSON search</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js"></script></head>
+<body><a class="skip" href="#main">Skip to article</a>
+<header><div class="top">
+<a class="brand" href="index.html">
+<svg viewBox="0 0 36 36" width="34" height="34" aria-hidden="true"><rect width="36" height="36" rx="9" fill="currentColor"/>
+<g fill="none" stroke="var(--paper)" stroke-width="2.3" stroke-linecap="round"><path d="M11 8q-3 0-3 3v4l-2 3 2 3v4q0 3 3 3M25 8q3 0 3 3v4l2 3-2 3v4q0 3-3 3"/><circle cx="17" cy="16" r="4.5"/><path d="m20.5 19.5 3.5 4"/></g></svg>
+JSON search</a><span class="product">Cassandra 5.0</span>
+<button id="menu" aria-controls="chapters" aria-expanded="false">Chapters</button>
+<button id="theme" aria-label="Switch theme">Theme</button></div></header>
+<div class="grid"><nav id="chapters" aria-label="Chapters"><div class="label">User guide</div>{links}
+<a class="download" href="examples.zip">Download examples ↓</a></nav>
+<main id="main" tabindex="-1"><div class="eyebrow">Chapter {index+1:02} <i></i> {NAV[index]}</div>
+{body}<footer>{prev}<span></span>{following}</footer></main>
+<aside><div class="label">On this page</div>{contents}</aside></div>
+<div id="message" role="status"></div></body></html>"""
+
+
+def build():
+    sync()
+    SITE.mkdir(exist_ok=True)
+    examples = SITE / 'examples'
+    examples.mkdir(exist_ok=True)
+    for file in (ROOT / 'examples').iterdir():
+        if file.is_file() and file.name not in ('render.py', 'expected.json'):
+            shutil.copy(file, examples)
+    with zipfile.ZipFile(SITE / 'examples.zip', 'w') as archive:
+        for file in sorted(examples.iterdir()):
+            entry = zipfile.ZipInfo('examples/' + file.name)
+            entry.external_attr = (0o100755 if file.suffix == '.sh' else 0o100644) << 16
+            archive.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+    for asset in ['guide.css', 'guide.js']:
+        shutil.copy(ROOT / asset, SITE)
+    for index, page in enumerate(PAGES):
+        (SITE / url(page)).write_text(page_html(page, index))
+    print(f'Built {len(PAGES)} pages in site/')
+
+
+if __name__ == '__main__':
+    build()

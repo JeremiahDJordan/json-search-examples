@@ -1,0 +1,260 @@
+-- first
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"river","price":{"$lt":20}}}');
+
+-- key
+SELECT doc FROM guide.books WHERE id = 1;
+
+-- tenant
+SELECT id FROM guide.shelf WHERE tenant = 'north'
+AND expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;
+
+-- both
+SELECT tenant,id FROM guide.shelf WHERE tenant IN ('north','south')
+AND expr(by_shelf, '{"filter":{"tags":"river"},"sort":{"price":-1}}');
+
+-- sort
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"walk"},"sort":{"price":1}}') LIMIT 5;
+
+-- ascending
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":1}}');
+
+-- descending
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":-1}}');
+
+-- ties
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"price":25},"sort":{"price":-1}}');
+
+-- count
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"walk"}}');
+
+-- countwords
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"river trails","matchCriteria":"any"}}}}');
+
+-- match
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title,summary":{"$match":"river walk"}}}');
+
+-- words
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"title":"river trails"}}') LIMIT 5;
+
+-- stem
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":"TRAIL"}},"sort":{"price":1}}');
+
+-- weighted
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":{"title":3,"summary":1},"query":"walk birds"}}}') LIMIT 5;
+
+-- allwords
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"walk river","matchCriteria":"all"}}}') LIMIT 5;
+
+-- prefix
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"river tr","prefix":true,"matchCriteria":"all"}}}') LIMIT 5;
+
+-- fuzzy
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"rivver","fuzzy":{"maxEdits":1,"prefixLength":1},"maxExpansions":20}}}') LIMIT 5;
+
+-- strings
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$fuzzy":{"value":"River Trials","maxEdits":1}}}}');
+
+-- like
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$like":"%Tra_ls"}},"sort":{"price":1}}');
+
+-- escaped
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"code":{"$like":"A!_50!%","$escape":"!"}}}');
+
+-- nearest
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+
+-- filtered
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"river"},"sort":{"$vector":[1,0,0]},"candidates":20}') LIMIT 3;
+
+-- combined
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}},"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+
+-- binary
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$vector":{"$binary":"P4AAAAAAAAAAAAAA"}}}') LIMIT 3;
+
+-- suggestions
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"ri","prefix":true}}}') LIMIT 3;
+
+-- facets
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"price":{"$lte":20},"tags":"walk"}}');
+
+-- dot
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"a&.b":7,"a&&b":8,"cost$":3,"edition.year":2025}}');
+
+-- nulls
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"notes":{"$in":[null]}}}');
+
+-- example
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"v":1,"filter":{"_id":{"$in":[1,2,3]},"price":{"$lt":20}},"sort":{"price":1}}');
+
+-- all
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{}');
+
+-- example4
+SELECT doc FROM guide.books WHERE id = 4;
+
+-- wrongsort
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"title":"river","$vector":[1,0,0]}}') LIMIT 3;
+
+-- aggregates
+SELECT id FROM guide.books WHERE expr(by_book, '{"aggs":{"tags":true}}');
+
+-- nopartition
+SELECT id FROM guide.shelf WHERE expr(by_shelf, '{}');
+
+-- invalidpath
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":{"$match":"river"}}}');
+
+-- negative
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"$not":{"title":{"$match":"river"}}}}');
+
+-- dollar
+INSERT INTO guide.books (id,doc) VALUES (99,'{"$price":1}');
+
+-- limit
+SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"title":"river"}}');
+
+-- badvector
+SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"$vector":[1,0]}}') LIMIT 3;
+
+-- candidates
+SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"$vector":[1,0,0]},"candidates":2}') LIMIT 3;
+
+-- duplicate
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":"walk","tags":"night"}}');
+
+-- exactnull
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"notes":null}}');
+
+-- fuzzyfilter
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"rivver","fuzzy":{}}}},"sort":{"price":1}}');
+
+-- prefixfilter
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"trai","prefix":true}}},"sort":{"price":1}}');
+
+-- vectorcount
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+
+-- bothwalk
+SELECT tenant,id FROM guide.shelf WHERE tenant IN ('north','south')
+AND expr(by_shelf, '{"filter":{"tags":"walk"},"sort":{"price":1}}') LIMIT 3;
+
+-- empty
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"$or":[]}}');
+
+-- phrase
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":"trails river"}}}');
+
+-- numbers
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"price":12.0,"tags":"river"}}');
+
+-- nested
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"edition":{"pages":96,"year":2025}}}');
+
+-- filteronly
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"sale":{"$exists":true,"$ne":null}}}');
+
+-- nofield
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"$not":{"sale":{"$gt":20}}}}');
+
+-- invalidgroup
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$not":{"$eq":"River Trails"}}}}');
+
+-- viaid
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"price":{"$lt":18}}}');
+
+-- introfilter
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"river","price":{"$lt":20}}}');
+
+-- latest
+SELECT id FROM guide.shelf WHERE tenant = 'north'
+AND expr(by_shelf, '{"filter":{"tags":"birds"},"sort":{"published":-1}}') LIMIT 3;
+
+-- latesttitle
+SELECT id FROM guide.shelf WHERE tenant = 'north'
+AND expr(by_shelf, '{"filter":{"title":{"$match":"river"}},"sort":{"published":-1}}') LIMIT 3;
+
+-- countwalk
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"walk"}}') LIMIT 2;
+
+-- prefixone
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"r","prefix":true}}}') LIMIT 5;
+
+-- invalidversion
+SELECT id FROM guide.books WHERE expr(by_book, '{"v":2}');
+
+-- tooexpansive
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$like":"%"}}}');
+
+-- textlist
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"river","matchCriteria":"all"}}}') LIMIT 3;
+
+-- leadingzero
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"tags.00":{"$exists":false}}}');
+
+-- nenull
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"notes":{"$ne":null}}}');
+
+-- ninnull
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"notes":{"$nin":[null]}}}');
+
+-- notlike
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"$not":{"sale":{"$like":"b%"}}}}');
+
+-- pathcount
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"sort":{"price":1}}');
+
+-- oneletter
+SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"river r","matchCriteria":"all","prefix":true}}}') LIMIT 3;
+
+-- arraytypo
+SELECT count(*) FROM guide.books WHERE expr(by_book, '{"filter":{"tags":{"$fuzzy":"wlak"}}}');
+
+-- digittypo
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"code":{"$fuzzy":"A_51%"}}}');
+
+-- suffix
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":"river","title":{"$like":"%ds"}}}');
+
+-- free
+SELECT id FROM guide.books WHERE id = 1 AND expr(by_book, '{}');
+
+-- pinned
+SELECT id FROM guide.books WHERE id = 1 AND expr(by_book, '{"sort":{"price":1}}');

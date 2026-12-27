@@ -1,0 +1,200 @@
+# Search for words
+
+One analyzer pair applies to all [text paths](02-index.md#choose-options). The default `standard` splits and lowercases text. The catalog uses `english`, which removes common words and reduces related forms to a stem. Here *TRAIL* finds both titles containing *Trails*. See [analyzer choices](09-reference.md#analyzers).
+
+<!-- example stem -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":"TRAIL"}},"sort":{"price":1}}');
+```
+
+```text
+id
+1
+2
+```
+
+<!-- end -->
+
+## Filter or rank
+
+Use `$match` to require words while keeping another order, such as price. By default **all** analyzed words must occur. A comma-separated list lets words occur in different fields. Book 1 has *river* in its title and *walk* in its summary.
+
+<!-- example match -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title,summary":{"$match":"river walk"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+There is no phrase operator. Word order and adjacency are not required. Reversing the words still finds *River Trails*.
+
+<!-- example phrase -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":"trails river"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+For best matches first, put the words in `sort`. By default **any** word can match. Always give a limit up to 1,000.
+
+<!-- example words -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"title":"river trails"}}') LIMIT 5;
+```
+
+```text
+id
+1
+2
+3
+```
+
+<!-- end -->
+
+The title containing both words comes first. BM25, the ranking formula, favors rarer words and shorter fields. Each repetition adds less. Cassandra takes each word’s best score across the fields and sums those scores. Rankings can change as the catalog grows.
+
+## Search several fields
+
+Use `$search` with a path string, an array of paths or a map from paths to weights. Weights default to 1. A weight of 3 multiplies that field’s contribution by three. It does not require a title match.
+
+<!-- example weighted -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":{"title":3,"summary":1},"query":"walk birds"}}}') LIMIT 5;
+```
+
+```text
+id
+23
+3
+35
+1
+2
+```
+
+<!-- end -->
+
+Set `matchCriteria` to `all` to require every analyzed word. Both `$match` and `$search` also accept `any`. If analysis removes every word, nothing matches.
+
+<!-- example allwords -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"walk river","matchCriteria":"all"}}}') LIMIT 5;
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+## Complete the last word
+
+With `prefix: true`, only the final word can be incomplete. `typing_paths` keeps original lowercased prefixes through stemming. Other paths use normal analysis. A single final letter is ignored. Even with `all`, *river r* searches for *river* alone, while *r* by itself matches nothing.
+
+<!-- example prefix -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"river tr","prefix":true,"matchCriteria":"all"}}}') LIMIT 5;
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+## Allow typing mistakes
+
+Use `fuzzy` inside a word query. One edit inserts, removes or replaces a character, or swaps neighbors. The default permits two edits and protects the first character. Words shorter than three characters allow none. Words of three to five allow one. Words with digits or over 64 characters stay exact in a word query. With prefix enabled, the last word uses prefix matching instead.
+
+<!-- example fuzzy -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"rivver","fuzzy":{"maxEdits":1,"prefixLength":1},"maxExpansions":20}}}') LIMIT 5;
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+Ranked prefix and fuzzy searches choose alternative words to score. Smaller `maxExpansions` values can change the order or omit matches. Check driver warnings for skipped words or rows. A `$match` filter checks all alternatives and refuses this option.
+
+Use case-sensitive `$fuzzy` on a whole string or direct string array element. The same short-word limits apply. Edits can affect digits. Inputs over 64 characters are refused. Here *Trials* swaps two letters.
+
+<!-- example strings -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$fuzzy":{"value":"River Trials","maxEdits":1}}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+## Match a pattern
+
+Case-sensitive `$like` tests a whole string or string array element. `%` matches any number of characters and `_` one. Prefer a literal start. With a leading wildcard, `pattern_paths` can help for three consecutive literal characters or a two-character literal suffix.
+
+<!-- example like -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$like":"%Tra_ls"}},"sort":{"price":1}}');
+```
+
+```text
+id
+1
+2
+```
+
+<!-- end -->
+
+There is no default escape. Name a single character beside `$like` and put it before a literal percent, underscore or the escape itself. Book 4 has code `A_50%`.
+
+<!-- example escaped -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"code":{"$like":"A!_50!%","$escape":"!"}}}');
+```
+
+```text
+id
+4
+```
+
+<!-- end -->

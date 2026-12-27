@@ -1,0 +1,178 @@
+# Filter documents
+
+All conditions in a filter object must match (logical AND). Here `_id` restricts the examples to the [first three books](01-start.md#five-minute-start). It means the CQL partition key even if a document contains that name.
+
+<!-- example viaid -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"price":{"$lt":18}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+## Try each operator
+
+Keep the `_id` condition above and replace the price test with the members of each object below. IDs are listed in numerical order for comparison.
+
+<!-- example filters -->
+
+| Test | Condition in filter | IDs |
+|---|---|---|
+| Equal | `{"price":{"$eq":12.0}}` | 1 |
+| Different or absent | `{"sale":{"$ne":15}}` | 1, 3 |
+| Greater | `{"price":{"$gt":18}}` | 3 |
+| At least | `{"price":{"$gte":18}}` | 2, 3 |
+| Less | `{"price":{"$lt":18}}` | 1 |
+| At most | `{"price":{"$lte":18}}` | 1, 2 |
+| Any listed | `{"tags":{"$in":["river","night"]}}` | 1, 2, 3 |
+| None listed | `{"tags":{"$nin":["river"]}}` | 2 |
+| Every listed | `{"tags":{"$all":["walk","river"]}}` | 1 |
+| Present | `{"sale":{"$exists":true}}` | 1, 2 |
+| Missing | `{"sale":{"$exists":false}}` | 3 |
+| Array length | `{"tags":{"$size":2}}` | 1, 2, 3 |
+| Pattern | `{"title":{"$like":"River %"}}` | 1, 3 |
+| Whole string with a typo | `{"title":{"$fuzzy":"River Birdsx"}}` | 3 |
+| Analyzed words | `{"title":{"$match":"river trails"}}` | 1 |
+| Both | `{"$and":[{"tags":"walk"},{"tags":"night"}]}` | 2 |
+| Either | `{"$or":[{"price":12},{"price":24}]}` | 1, 3 |
+| Negate equality | `{"$not":{"sale":15}}` | 1, 3 |
+| Negate a range | `{"$not":{"sale":{"$gt":20}}}` | 2 |
+| Explicit null | `{"sale":null}` | 1 |
+| Numeric string | `{"price":"12"}` | none |
+| Whole array | `{"tags":["walk","river"]}` | 1 |
+| First element | `{"tags.0":"walk"}` | 1, 2 |
+| Range on an array | `{"tags":{"$gt":"a"}}` | none |
+| One scalar | `{"price":{"$all":[12]}}` | 1 |
+
+<!-- end -->
+
+## Missing, null and negation
+
+Book 1 has a null sale price, book 2 has 15 and book 3 omits it. Null counts as present. To require a non-null sale price, test both existence and inequality.
+
+<!-- example filteronly -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"sale":{"$exists":true,"$ne":null}}}');
+```
+
+```text
+id
+2
+```
+
+<!-- end -->
+
+Put `$not` around a filter. It swaps AND and OR and negates each test. Negating `$eq`, `$in`, `$all`, `$size` or `$like` accepts missing fields and values of an incompatible type. In particular, `$ne` and `$nin` include absent fields. Negating `$gt` produces `$lte`. Both require the same type as the bound, excluding null and missing values. Only book 2 qualifies here.
+
+<!-- example nofield -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"$not":{"sale":{"$gt":20}}}}');
+```
+
+```text
+id
+2
+```
+
+<!-- end -->
+
+You cannot negate `$match` or `$fuzzy`. Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected.
+
+## Arrays and objects
+
+Scalar equality can match a direct array element. Null, object and array equality compare the whole value, including array order and **object member order**. Ranges never search array elements.
+
+Book 4 stores `[null,"ink"]` in `notes`. Equality with null misses it. `$in` also checks direct scalar elements, including null. So `$ne: null` includes book 4 and `$nin: [null]` excludes it.
+
+<!-- example nulls -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"notes":{"$in":[null]}}}');
+```
+
+```text
+id
+4
+```
+
+<!-- end -->
+
+<!-- example exactnull -->
+
+```cql
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"notes":null}}');
+```
+
+```text
+No rows
+```
+
+<!-- end -->
+
+`$all` requires every distinct listed value in the array. It also matches a scalar equal to the only distinct literal. An empty list is invalid here. Empty `$in` matches nothing and empty `$nin` matches everything. `$size` tests only array length.
+
+## Names, paths and types
+
+<!-- example example4 -->
+
+```cql
+SELECT doc FROM guide.books WHERE id = 4;
+```
+
+```text
+doc
+{"title": "Coast Paths", "summary": "Walk a rocky shore", "price": 20, "tags": ["walk", "sea"], "edition": {"year": 2025, "pages": 96}, "a.b": 7, "a&b": 8, "code": "A_50%", "notes": [null, "ink"], "cost$": 3}
+```
+
+<!-- end -->
+
+Use dots between members and zero-based array positions. `tags.0` selects the first tag. `tags.00` is missing on an array without an error. On an object, it looks up the literal name `00`. Paths never fan out over array elements.
+
+Escape a literal dot with `&.` and an ampersand with `&&`. A dollar sign within a name is ordinary. A leading dollar sign is reserved and has no general escape.
+
+<!-- example dot -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"a&.b":7,"a&&b":8,"cost$":3,"edition.year":2025}}');
+```
+
+```text
+id
+4
+```
+
+<!-- end -->
+
+Book 4 stores year before pages. Reversing them in a whole-object comparison makes it fail.
+
+<!-- example nested -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"edition":{"pages":96,"year":2025}}}');
+```
+
+```text
+No rows
+```
+
+<!-- end -->
+
+- Numbers compare by value. 12 equals 12.0. Signed 64-bit integers stay exact, other numbers round to double precision. Store money in integer cents.
+- Strings, including `"12"`, compare by UTF-8 bytes with case preserved.
+- False precedes true. [Dates](09-reference.md#special-fields) use epoch milliseconds.
+- Ranges require the same type on both sides. Null, arrays and objects cannot be bounds.
+
+See [special fields and limits](09-reference.md) and [word and wildcard searches](05-text.md).

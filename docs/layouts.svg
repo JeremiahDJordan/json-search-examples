@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 500 210" role="img" aria-label="Three separate book partitions on the left. North and south shelf partitions containing the same three books on the right.">
+  <g font-family="system-ui,sans-serif" font-size="17" fill="currentColor">
+    <g font-size="14" font-weight="700" letter-spacing="1.5">
+      <text x="18" y="25">BY BOOK</text><text x="272" y="25">BY TENANT</text>
+    </g>
+    <g stroke="var(--brand,#067c70)" fill="var(--tint,#daf2eb)">
+      <rect x="10" y="42" width="215" height="42" rx="7"/><rect x="10" y="96" width="215" height="42" rx="7"/>
+      <rect x="10" y="150" width="215" height="42" rx="7"/>
+      <rect x="263" y="42" width="225" height="96" rx="7"/><rect x="263" y="150" width="225" height="42" rx="7"/>
+    </g>
+    <text x="26" y="69">1 · River Trails</text><text x="26" y="123">2 · Night Trails</text><text x="26" y="177">3 · River Birds</text>
+    <g font-weight="650" fill="var(--brand,#04534c)">
+      <text x="278" y="96">north</text><text x="278" y="177">south</text>
+    </g>
+    <text x="345" y="69">1 · River Trails</text><text x="345" y="123">3 · River Birds</text><text x="345" y="177">2 · Night Trails</text>
+  </g>
+</svg>
