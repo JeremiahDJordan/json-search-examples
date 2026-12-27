@@ -1,0 +1,237 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+
+project=json-search-examples
+image=localhost/$project
+engine=${ENGINE:-podman}
+if [[ -z ${ENGINE:-} ]] && ! command -v podman >/dev/null; then engine=docker; fi
+network_options=()
+if [[ $engine == podman ]]; then
+    network_options=(--disable-dns)
+    PATH=$PATH:/usr/sbin:/sbin
+    if [[ -z ${CONTAINERS_CONF_OVERRIDE:-} ]] && ! command -v nft >/dev/null && command -v iptables >/dev/null; then
+        export CONTAINERS_CONF_OVERRIDE=$PWD/cluster/iptables.conf
+    fi
+fi
+nodes=(node1 node2 node3)
+apps=(rag store)
+prefix=${NETWORK_PREFIX:-10.203.41}
+heap=${HEAP_MB:-1280}
+declare -A ports=([node1]=${CQL1_PORT:-31441} [node2]=${CQL2_PORT:-31442} [node3]=${CQL3_PORT:-31443}
+                  [rag]=${RAG_PORT:-31451} [store]=${STORE_PORT:-31452})
+runtime=(--label "project=$project" --network "$project" --read-only --tmpfs "/tmp:rw,exec,size=256m,mode=1777")
+
+die() { echo "$*" >&2; exit 1; }
+
+# Return false for a missing resource and stop before changing anyone else's.
+owned() {
+    local type=$1 name=$2 label path=.Labels
+    if [[ $type == container || $type == image ]]; then path=.Config.Labels; fi
+    label=$("$engine" "$type" inspect --format "{{with $path}}{{index . \"project\"}}{{end}}" "$name" 2>/dev/null) || return 1
+    [[ $label == "$project" ]] || die "$type $name belongs to another project"
+}
+
+build_image() {
+    local name=$1
+    shift
+    owned image "$image/$name" || :
+    local options=()
+    if [[ $engine == podman ]]; then
+        options=(--format docker --layer-label "project=$project" --cpu-period 100000 --cpu-quota 400000)
+        if [[ $name == rag || $name == store ]]; then
+            options+=(--ignorefile cluster/Containerfile.python.dockerignore)
+        fi
+    fi
+    "$engine" build "${options[@]}" --label "project=$project" -t "$image/$name" "$@"
+}
+
+build() {
+    cluster/check-dist.sh
+    compgen -G 'dist/server/build/*.jar' >/dev/null || die 'Run cluster/import-server.sh <built-server-directory> first'
+    build_image cassandra -f cluster/Containerfile.cassandra .
+    build_image tools --target tools -f cluster/Containerfile.python cluster
+    if [[ $1 == all ]]; then
+        build_image rag --target app --build-arg ANSWER_MODEL -f cluster/Containerfile.python apps/rag
+        build_image store --target app --build-arg MODEL_CODE=store -f cluster/Containerfile.python apps/store
+    fi
+}
+
+running() {
+    owned container "$project-$1" && [[ $("$engine" container inspect --format '{{.State.Running}}' "$project-$1") == true ]]
+}
+
+state() {
+    "$engine" container inspect --format '{{if .State.Running}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$project-$1"
+}
+
+wait_ready() {
+    local name=$1 deadline=$((SECONDS + 600)) status
+    echo "Waiting for $name"
+    while (( SECONDS < deadline )); do
+        status=$(state "$name")
+        case "$status" in
+            healthy) return ;;
+            starting|unhealthy) sleep 2 ;;
+            *) break ;;
+        esac
+    done
+    "$engine" logs --tail 30 "$project-$name" >&2
+    die "$name did not become healthy. See ./examples logs $name"
+}
+
+preflight() {
+    local name port tag needed=0 used=' ' available
+    [[ $heap =~ ^[1-9][0-9]{3}$ && $heap -ge 1024 && $heap -le 2048 ]] || die 'Set HEAP_MB between 1024 and 2048'
+    for name in "$@"; do
+        port=${ports[$name]}
+        [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "Invalid port for $name"
+        [[ $used != *" $port "* ]] || die "Port $port requested twice"
+        used+="$port "
+        if running "$name"; then
+            [[ $("$engine" port "$project-$name") == *"127.0.0.1:$port" ]] ||
+                die "Port for $name changed. Run ./examples down before changing settings"
+            continue
+        fi
+        if [[ $name == node* ]]; then
+            tag=cassandra
+            needed=$((needed + heap + 1280))
+        else
+            tag=$name
+            needed=$((needed + 1536))
+        fi
+        owned image "$image/$tag" || die "Missing $tag image. Run ./examples build first"
+        if command -v ss >/dev/null && [[ -n $(ss -H -lnt "sport = :$port") ]]; then
+            die "Port $port is in use. Choose another port for $name"
+        fi
+    done
+    if [[ -r /proc/meminfo ]]; then
+        available=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
+        (( available >= needed )) || die "Short of memory. Need about $needed MiB free, have $available MiB"
+    fi
+}
+
+start() {
+    local name=$1 container=$project-$1 tag=$1 target=/data port=8080
+    local options=()
+    if ! running "$name"; then
+        if owned container "$container"; then "$engine" rm "$container" >/dev/null; fi
+        owned volume "$container" || "$engine" volume create --label "project=$project" "$container" >/dev/null
+        if [[ $name == node* ]]; then
+            local n=${name#node} ip=$prefix.1${name#node}
+            tag=cassandra
+            target=/var/lib/cassandra
+            port=9042
+            options=(--ip "$ip" --memory "$((heap + 1280))m" -e "HEAP_MB=$heap"
+                     -e "NODE_IP=$ip" -e "SEED_IP=$prefix.11" -e "RACK=rack$n")
+        else
+            options=(-e "CASSANDRA_CONTACT_POINTS=$prefix.11:9042,$prefix.12:9042,$prefix.13:9042"
+                     -e CASSANDRA_LOCAL_DC=dc1 -e "CASSANDRA_KEYSPACE=${name}_demo" -e REPLICATION_FACTOR=3)
+            if [[ $name == rag ]]; then
+                options+=(--env OPENAI_BASE_URL --env OPENAI_MODEL --env OPENAI_API_KEY --env QUOTES_ONLY)
+            fi
+        fi
+        "$engine" run -d --name "$container" "${runtime[@]}" "${options[@]}" \
+            -v "$container:$target" -p "127.0.0.1:${ports[$name]}:$port" "$image/$tag" >/dev/null
+    fi
+    wait_ready "$name"
+}
+
+up() {
+    local name services=("${nodes[@]}")
+    if [[ $1 == all ]]; then services+=("${apps[@]}"); fi
+    preflight "${services[@]}"
+    owned network "$project" || "$engine" network create "${network_options[@]}" --label "project=$project" --subnet "$prefix.0/24" "$project" >/dev/null
+    for name in "${services[@]}"; do start "$name"; done
+    for name in "${services[@]}"; do
+        if [[ $name == node* ]]; then echo "$name CQL 127.0.0.1:${ports[$name]}"
+        else echo "$name http://127.0.0.1:${ports[$name]}/"; fi
+    done
+}
+
+stop() {
+    if owned container "$project-$1"; then
+        "$engine" stop -t 120 "$project-$1"
+        "$engine" rm "$project-$1" >/dev/null
+    fi
+}
+
+down() {
+    local name
+    for name in store rag node3 node2 node1; do stop "$name"; done
+    if owned network "$project"; then "$engine" network rm "$project" >/dev/null; fi
+}
+
+clean() {
+    local name reply
+    read -r -p 'Remove all example data, including both apps and the three database volumes? [y/N] ' reply
+    [[ $reply == y || $reply == yes ]] || return 0
+    down
+    for name in "${nodes[@]}" "${apps[@]}"; do
+        if owned volume "$project-$name"; then "$engine" volume rm "$project-$name"; fi
+    done
+}
+
+cql() {
+    local args=(-i)
+    if [[ -t 0 && -t 1 ]]; then args+=(-t); fi
+    running node1 || die 'Start node1 with ./examples up cluster'
+    owned image "$image/tools" || die 'Build the tools image with ./examples build cluster'
+    "$engine" run --rm "${args[@]}" "${runtime[@]}" "$image/tools" "$prefix.11" 9042 "$@"
+}
+
+search() {
+    local result
+    result=$(curl --fail --silent --show-error --max-time 180 \
+        -H 'Content-Type: application/json' \
+        -d '{"question":"How does compaction work?","collection":"Apache Cassandra"}' \
+        "http://127.0.0.1:${ports[rag]}/ask")
+    grep -Eq '"docs": *\[\{' <<<"$result" || die 'No passages returned'
+    echo 'Document search returned passages'
+    result=$(curl --fail --silent --show-error --max-time 30 \
+        "http://127.0.0.1:${ports[store]}/api/products?q=jacket&include_facets=false")
+    grep -Eq '"products": *\[\{' <<<"$result" || die 'No products returned'
+    echo 'Shop search returned products'
+}
+
+smoke() {
+    build all
+    down
+    up all
+    search
+    echo 'Checking LOCAL_QUORUM with node3 down'
+    stop node3
+    trap 'start node3' EXIT
+    search
+    trap - EXIT
+    start node3
+    search
+}
+
+usage='Usage: ./examples {build [cluster]|up [cluster]|down|status|logs NAME|cql [cqlsh options]|nodetool NODE ...|clean|test}'
+case $engine in
+    podman|docker) command -v "$engine" >/dev/null || die "Install $engine or set ENGINE to the other container engine" ;;
+    *) die 'Set ENGINE to podman or docker' ;;
+esac
+case ${1:-} in
+    build|up)
+        [[ $# == 1 || ( $# == 2 && $2 == cluster ) ]] || die "$usage"
+        "$1" "${2:-all}" ;;
+    down|clean) "$1" ;;
+    test) smoke ;;
+    status)
+        for name in "${nodes[@]}" "${apps[@]}"; do
+            if owned container "$project-$name"; then echo "$name $(state "$name")"
+            else echo "$name absent"; fi
+        done ;;
+    logs)
+        [[ ${2:-} =~ ^(node[123]|rag|store)$ ]] || die "$usage"
+        owned container "$project-$2" || die "No container for $2"
+        "$engine" logs "$project-$2" ;;
+    cql) shift; cql "$@" ;;
+    nodetool)
+        [[ ${2:-} =~ ^node[123]$ ]] || die "$usage"
+        running "$2" || die "$2 is not running"
+        "$engine" exec "$project-$2" /opt/cassandra/bin/nodetool -Duser.home=/tmp "${@:3}" ;;
+    *) die "$usage" ;;
+esac

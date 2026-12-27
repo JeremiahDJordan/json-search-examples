@@ -30,7 +30,7 @@ COPY fetch_models.py *.txt ./
 # The shop imports its catalogue generator to precompute the embeddings.
 ARG MODEL_CODE=fetch_models.py
 COPY ${MODEL_CODE} ./store/
-ARG ANSWER_MODEL
+ARG ANSWER_MODEL=local
 RUN mkdir /models && HF_HUB_DISABLE_XET=1 python3.12 fetch_models.py
 
 FROM python AS app
