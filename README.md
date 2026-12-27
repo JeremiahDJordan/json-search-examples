@@ -75,7 +75,7 @@ Import replaces the local copy in `dist/server/`. Subsequent builds use that cop
 | `./examples clean` | Ask before stopping the services and removing the project's data volumes. This also deletes uploaded documents and catalogue edits. |
 | `./examples test` | Build, restart with the existing volumes, search both apps, repeat with node3 down, bring it back and search again. |
 
-After changing the build, use `./examples down`, rebuild and run `./examples up`. Running containers keep the image they started with.
+After changing the build, use `./examples down`, rebuild and run `./examples up`. Running containers keep the image they started with. After updating the development branch, start with fresh volumes or expect Cassandra to rebuild indexes whose file format has changed. Searches can fail while those indexes rebuild.
 
 ## Settings
 
