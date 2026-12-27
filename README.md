@@ -7,6 +7,10 @@ This is a preview of JSON search in a Cassandra 5.0 development build. Names and
 * [Tarn & Timber, the sample shop](apps/store/) searches 6,000 outdoor products. Try a misspelled name, compare filter counts or edit stock and search for the change.
 * The [cluster](cluster/) runs three nodes on one machine. The apps use separate keyspaces in one data centre, `dc1`, with one replica per rack.
 
+| [Folio](apps/rag/) | [Tarn & Timber](apps/store/) |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="apps/rag/images/answer-dark.webp"><img src="apps/rag/images/answer-light.webp" alt="Folio answers a question about snapshots, cites a passage with the matching words marked and lists the searches it ran." width="420"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="apps/store/images/catalog-dark.webp"><img src="apps/store/images/catalog-light.webp" alt="The shop's start page with search box, categories, filters with counts and product cards." width="420"></picture> |
+
 ## What you need
 
 * Bash 4.4 or later, Git 2.18 or later and either rootless Podman 5 or Docker 23 or later with BuildKit and Buildx. The smoke test also needs curl.

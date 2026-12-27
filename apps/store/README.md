@@ -6,6 +6,11 @@ This fictional outdoor shop has 6,000 products. Try `wterproof prka`, `Kestrel p
 
 **Local demo only.** Anyone who can reach the app can change prices and stock. There is no login. Keep it on loopback and use disposable data. Edits require a JSON POST with an Origin whose host matches the shop’s. These browser checks do not authenticate callers. The pack saves prices in browser storage, reserves no stock and places no orders.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/catalog-dark.webp">
+  <img src="images/catalog-light.webp" alt="The shop's start page with search box, categories, filters with counts and product cards.">
+</picture>
+
 ## Run it
 
 For the three-node containers, follow the [repository quick start](../../README.md). For a standalone shop use Linux on arm64 or x86-64, Python 3.12 (3.11 also works) and a reachable Cassandra build with the preview JSON index. Stock Cassandra lacks this index.
@@ -47,6 +52,10 @@ Start with [store/search.py](store/search.py). The browser calls `GET /api/produ
 4. **Meaning.** Try [a rainy hike](http://127.0.0.1:31432/?q=something+warm+for+a+rainy+hike&mode=hybrid). Only text queries sorted by relevance can combine rankings. `hybrid` asks for 60 text hits with any word and 60 vector neighbors with 120 candidates under the same filters. Each list contributes `1 / (60 + rank)` per product, starting at rank 1. The combined list has at most 120 items. Field sorting switches back to all-word keyword search. Hybrid hides counts because a lexical count would miss vector-only hits.
 5. **Similar items.** [A product](http://127.0.0.1:31432/product/TT-OWR-10000) takes one primary-key read and one vector search. `similar` uses the saved vector, excludes the current ID and filters by availability, price and optionally category before choosing six neighbors from 60 candidates.
 6. **Edits.** [Edit that product](http://127.0.0.1:31432/admin?sku=TT-OWR-10000). The app reads the document, changes the price, stock and availability together, then searches for all three fields and the SKU. Look at the three statements before starting another search. Already open pages need a refresh. Concurrent editors can overwrite each other.
+
+| A product | How made, for a search by meaning |
+| --- | --- |
+| <img src="images/product.webp" alt="A jacket with price, stock, sizes and its own fields." width="620"> | <img src="images/statements.webp" alt="The drawer shows the prepared CQL statement, its JSON expression, rows and time." width="260"> |
 
 ### Cost of a page
 

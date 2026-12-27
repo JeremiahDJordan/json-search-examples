@@ -7,6 +7,11 @@ then expand **What happened** to inspect the CQL and the bound JSON. Switch to *
 the same queries on three passages. **Add document** accepts a Markdown or text file or pasted text.
 Use a new collection name or add to one you made.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="images/answer-dark.webp">
+  <img src="images/answer-light.webp" alt="Folio answers a question about snapshots, cites a passage with the matching words marked and lists the searches it ran.">
+</picture>
+
 ## Five-minute start
 
 Use Python 3.12 on Linux or an Apple silicon Mac. Run Cassandra with the JSON index. The public 5.0 release
