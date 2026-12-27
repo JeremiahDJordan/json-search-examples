@@ -1,0 +1,47 @@
+# UBI 9.8 multi-architecture manifests
+FROM registry.access.redhat.com/ubi9/ubi:9.8@sha256:87f66688da4e206d5a1877088626c542288a5ccd97898cf363b588d57817e6be AS builder
+LABEL project=json-search-examples
+RUN dnf -y --installroot /rootfs --releasever=9 --disablerepo='*' \
+        --enablerepo=ubi-9-baseos-rpms,ubi-9-appstream-rpms --setopt=install_weak_deps=0 \
+        --nodocs install python3.12 libgomp libstdc++ ca-certificates && \
+    dnf --installroot /rootfs clean all && rm -rf /rootfs/var/{cache,log}/* && \
+    dnf -y --disablerepo='*' --enablerepo=ubi-9-baseos-rpms,ubi-9-appstream-rpms \
+        --setopt=install_weak_deps=0 --nodocs install python3.12-pip
+
+FROM registry.access.redhat.com/ubi9/ubi-micro:9.8@sha256:d3499a0896e2d6a1642f922615831bc5c2fd513bbb34f3446cabba530d9d54a2 AS python
+LABEL project=json-search-examples
+COPY --from=builder /rootfs /
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/packages HOME=/tmp
+USER 1001:1001
+
+FROM builder AS shell
+RUN python3.12 -m pip install --no-cache-dir --target /packages cqlsh==6.2.2 cassandra-driver==3.30.1
+
+FROM python AS tools
+COPY --from=shell /packages /packages
+ENTRYPOINT ["/packages/bin/cqlsh"]
+
+FROM builder AS wheels
+WORKDIR /app
+COPY requirements.txt .
+RUN python3.12 -m pip install --no-cache-dir --only-binary=:all: --target /packages -r requirements.txt
+ENV MODEL_DIR=/models PYTHONPATH=/packages
+COPY fetch_models.py *.txt ./
+# The shop imports its catalogue generator to precompute the embeddings.
+ARG MODEL_CODE=fetch_models.py
+COPY ${MODEL_CODE} ./store/
+ARG ANSWER_MODEL
+RUN mkdir /models && HF_HUB_DISABLE_XET=1 python3.12 fetch_models.py
+
+FROM python AS app
+ENV MODEL_DIR=/models DATA_DIR=/data LISTEN_ADDRESS=0.0.0.0 PORT=8080 \
+    OPENBLAS_NUM_THREADS=2 OMP_NUM_THREADS=2
+COPY --from=wheels /packages /packages
+COPY --from=wheels /models /models
+USER 0
+RUN mkdir /data && chown 1001:1001 /data
+USER 1001:1001
+WORKDIR /app
+COPY . .
+HEALTHCHECK --interval=10s --timeout=5s --start-period=120s CMD ["python3.12", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)"]
+ENTRYPOINT ["python3.12", "app.py"]
