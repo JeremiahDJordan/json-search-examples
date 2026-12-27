@@ -126,8 +126,8 @@ class AnswerTest(unittest.TestCase):
     def test_copied_sentence(self):
         from answer import cited
         docs = [{"text": "Backup overview."}, {"text": "The backups are kept in the vault."}]
-        answer = "".join(cited(iter(["[1] The backups ", "are kept in the vault."]), docs))
-        self.assertEqual(answer, "The backups are kept in the vault. [2]")
+        answer = "".join(cited(iter(["[1] The backups ", "are kept in the vault. "]), docs))
+        self.assertEqual(answer, "The backups are kept in the vault.  [2]")
 
     def test_array_indexes_and_mixed_sources(self):
         from answer import cited

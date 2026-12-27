@@ -129,6 +129,10 @@ def upload(doc: Document):
     return {"count": len(docs), "collection": doc.collection}
 
 
+# Not highlighted in the passages. The index drops common words by itself.
+COMMON = set("a an and are as at be by can do does for from how i in is it my of on or the to what when where which with".split())
+
+
 class Question(Input):
     question: str = Field(min_length=1, max_length=300)
     collection: str = Field(min_length=1, max_length=60)
@@ -150,7 +154,7 @@ def ask(request: Question):
         raise HTTPException(400, "Cassandra refused the search. Try a shorter question.")
 
     def stream():
-        yield json.dumps(dict(steps=search.steps, docs=docs, words=words)) + "\n"
+        yield json.dumps(dict(steps=search.steps, docs=docs, words=[w for w in words if w not in COMMON])) + "\n"
         if docs:
             for event in answer(request.question, docs):
                 yield json.dumps(event) + "\n"

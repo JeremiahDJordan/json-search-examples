@@ -138,7 +138,7 @@ def cited(tokens, docs):
         yield token
     sources = [re.findall(r"\w+", (d.get("heading", "") + " " + d["text"]).lower()) for d in docs]
     matches = []
-    for sentence in re.split(r"(?<=[.!?])\s+", text):
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
         words = re.findall(r"\w+", sentence.lower())
         sizes = [SequenceMatcher(None, words, source).find_longest_match().size for source in sources]
         matches.append(sizes.index(max(sizes)) + 1 if max(sizes) >= 5 else int(citation[1]))
