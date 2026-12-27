@@ -28,9 +28,7 @@ python app.py
 Open [Folio](http://127.0.0.1:31431) and click **How do I list snapshots?** Press Enter to ask
 another question and Shift+Enter for a new line. The first run downloads about 1.2 GB of model files
 during the fetch step. Startup embeds and writes the passages. Allow extra time on a slow connection or CPU.
-The server runs offline by default. Stop it with Ctrl+C. If you used an earlier example schema, choose
-a fresh `CASSANDRA_KEYSPACE` before starting. Startup creates missing tables and indexes without altering
-existing definitions.
+The server runs offline by default. Stop it with Ctrl+C.
 
 ### Settings
 
