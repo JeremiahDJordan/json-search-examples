@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -euo pipefail
+if [[ $# != 1 || ! -d $1 ]]; then
+    echo "Usage: $0 <built-server-directory>" >&2
+    exit 1
+fi
+src=$(cd "$1" && pwd -P)
+cd "$(dirname "$0")/.."
+cluster/check-dist.sh
+for file in bin/cassandra bin/cassandra.in.sh bin/nodetool conf/cassandra_latest.yaml lib; do
+    [[ -e $src/$file ]] || { echo "Missing $file in the server build" >&2; exit 1; }
+done
+jars=("$src"/build/*.jar)
+[[ -f ${jars[0]} ]] || { echo 'Missing build/*.jar in the server build' >&2; exit 1; }
+mkdir -p dist
+stage=$(mktemp -d dist/import.XXXXXXXX)
+trap 'rm -rf "$stage"' EXIT
+mkdir "$stage/build"
+cp -R "$src"/{bin,conf,lib} "$stage/"
+cp "${jars[@]}" "$stage/build/"
+cluster/check-dist.sh
+rm -rf dist/server
+mv "$stage" dist/server
+echo 'Imported the server into dist/server'
