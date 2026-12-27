@@ -9,22 +9,21 @@ This is a preview of JSON search in a Cassandra 5.0 development build. Names and
 
 ## What you need
 
-* **A private server build with the JSON index.** The build is not public yet. This repository contains neither the server nor a link to download it. A stock Cassandra image lacks the index.
-* Linux on arm64 or x86_64 with Bash 4 or later, Git and rootless Podman 5 or Docker with BuildKit. The smoke test also uses curl.
-* About 8 GiB free for the cluster, plus memory for the apps, including local inference. Allow 12 GiB free for the full example and room on disk for images, build cache and data.
-* Network access to the Red Hat registry and UBI repositories, PyPI and Hugging Face during the build. No Red Hat subscription or model API key is needed.
+* Bash 4.4 or later, Git 2.18 or later and either rootless Podman 5 or Docker 23 or later with BuildKit and Buildx. The smoke test also needs curl.
+* About 8 GiB for the cluster. Allow 12 GiB of memory for the full example, including local inference. Leave at least 8 GiB of free container storage for the build and 1 GiB free in this checkout.
+* Network access to GitHub, Red Hat's registry and UBI repositories, the Apache archive, Maven Central, PyPI and Hugging Face during the build. The builder supplies the JDK and Ant. No subscription or model API key is needed.
 
 ## Quick start
 
-From the root of this repository, pass the directory containing `bin/`, `conf/`, `lib/` and `build/*.jar` to the import script.
+From the root of this repository, run
 
 ```sh
-./cluster/import-server.sh /path/to/built-server
+./examples doctor
 ./examples build
 ./examples up
 ```
 
-The import replaces the local copy in `dist/server/`. Git ignores `dist/`. Keep the build and the resulting server image private. Do not force-add the directory or push the image.
+The first command checks for missing tools and shows install commands for your platform. It never installs anything. On macOS, put Homebrew's Bash first on `PATH`. For Podman on macOS, run `podman machine init --memory 12288 --disk-size 60` once, then `podman machine start`. For Docker Desktop, start the app and check the limits under **Settings → Resources**. On a new Mac installation, the script can check free space inside Docker Desktop only after the first Cassandra image is built.
 
 The first build downloads the models and prepares the shop embeddings. On startup the script waits for each node to accept CQL before it starts the next. The apps create their tables and indexes and load the examples on first use. Wait for the script to print the addresses, then open [document chat](http://127.0.0.1:31451/) or [the shop](http://127.0.0.1:31452/).
 
@@ -37,16 +36,34 @@ To use just Cassandra and the CQL shell, run `./examples build cluster` and `./e
 
 The examples use `NetworkTopologyStrategy` with replication factor 3 and `LOCAL_QUORUM`. Two live replicas can answer a search. This is a local demo with no login or TLS. Only CQL and the app ports are published, all on IPv4 loopback. Run it on a trusted machine.
 
+## Build the server
+
+By default, `./examples build` fetches the tip of the [json-search development branch](https://github.com/JeremiahDJordan/cassandra/tree/json-search). This is a development build. Stock Cassandra lacks the JSON index.
+
+The script prints the commit and fetches a shallow copy into a temporary directory under `dist/`. The [builder](cluster/Containerfile.source) runs `ant jar` on JDK 11 and saves the server files in `dist/server/`. It uses public repositories and keeps a Maven download cache between builds. Git ignores `dist/`. The script keeps all images local.
+
+The next build checks the branch tip and skips compilation if the commit matches. Set `SERVER_REPO` to another Git repository or `SERVER_BRANCH` to a branch name or full commit ID. Use `REBUILD_SERVER=1 ./examples build` to force a fresh build. The `up` command never fetches source.
+
+If you already have a suitable server build, pass the checkout containing `bin/`, `conf/`, `lib/` and `build/*.jar` to the import script.
+
+```sh
+./cluster/import-server.sh /path/to/built-server
+./examples build
+```
+
+Import replaces the local copy in `dist/server/`. Subsequent builds use that copy until you import another build or set `REBUILD_SERVER=1`.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
+| `./examples doctor` | Check the tools, container engine, memory and disk space. |
 | `./examples build [cluster]` | Build local images. Add `cluster` to skip the apps. |
 | `./examples up [cluster]` | Start missing services and wait for health checks. Add `cluster` to skip starting the apps. |
 | `./examples status` | Show health or absence for each service. |
 | `./examples logs NAME` | Print logs for `node1`, `node2`, `node3`, `rag` or `store`. |
 | `./examples cql` | Open cqlsh on node1. Add `-e '...'` to run a statement. |
-| `./examples nodetool NODE ...` | Run nodetool inside the named node. JMX stays private. |
+| `./examples nodetool NODE ...` | Run nodetool inside the named node. JMX stays inside the node. |
 | `./examples down` | Stop the apps, drain and stop Cassandra in reverse order and remove the containers and network. Keep all five data volumes. |
 | `./examples clean` | Ask before stopping the services and removing the project's data volumes. This also deletes uploaded documents and catalogue edits. |
 | `./examples test` | Build, restart with the existing volumes, search both apps, repeat with node3 down, bring it back and search again. |
@@ -63,13 +80,13 @@ Set environment variables before running the script. Use the same settings for s
 | `CQL1_PORT`, `CQL2_PORT`, `CQL3_PORT` | `31441`, `31442`, `31443` | Host ports for the three nodes |
 | `RAG_PORT`, `STORE_PORT` | `31451`, `31452` | Host ports for the two websites |
 | `HEAP_MB` | `1280` | Heap per node in MiB, from 1024 to 2048. Each node has another 1280 MiB for off-heap use and the JVM. |
-| `NETWORK_PREFIX` | `10.203.41` | First three octets of a private /24 network. Pick a free subnet before first use and keep it with the data. |
+| `NETWORK_PREFIX` | `10.203.41` | First three octets of a /24 network for the cluster. Pick a free subnet before first use and keep it with the data. |
 
 By default, the chat image includes a local answer model. Run `ANSWER_MODEL=none ./examples build` to skip that download and save about 1 GiB. The embedding model is still needed for search. With no answer model, the app quotes the passages it finds. You can also set `QUOTES_ONLY=1` when starting the full image.
 
-To use a Chat Completions endpoint, export `OPENAI_BASE_URL` and `OPENAI_MODEL` before running `./examples up`. Choose an address the container can reach. Inside the container, `127.0.0.1` points back to the container itself. Set `OPENAI_API_KEY` in your environment if needed. The script passes these variables and `QUOTES_ONLY` to the chat container by name. Anyone with access to the container engine can inspect its environment. A remote model receives the question and the retrieved passages. See the [chat settings](apps/rag/) for details.
+To use a Chat Completions endpoint, export `OPENAI_BASE_URL` and `OPENAI_MODEL` before running `./examples up`. Choose an address the container can reach. Inside the container, `127.0.0.1` points back to the container itself. Set `OPENAI_API_KEY` in your environment if needed. The script passes these variables, `QUOTES_ONLY` and `PROMPT_BYTES` to the chat container by name. Anyone with access to the container engine can inspect its environment. A remote model receives the question and the retrieved passages. See the [chat settings](apps/rag/) for details.
 
-The apps connect to the nodes on the private network at addresses ending in .11, .12 and .13 on port 9042. Fixed addresses keep Cassandra's view of its peers stable across restarts. Use the included shell for CQL. Drivers outside this network can discover internal addresses they cannot reach.
+The apps connect to the nodes on the cluster network at addresses ending in .11, .12 and .13 on port 9042. Fixed addresses keep Cassandra's view of its peers stable across restarts. Use the included shell for CQL. Drivers outside this network can discover internal addresses they cannot reach.
 
 To search within a tenant partition on a table with clustering columns, an operator must set `-Dcassandra.index.json.named_partitions=true` on **every node**. This is off by default. Without it, creating the index fails with `A JSON index needs a table without clustering columns`. The startup script enables it and turns off Lucene assertions for this build.
 
@@ -77,14 +94,18 @@ To search within a tenant partition on a table with clustering columns, an opera
 
 The script labels the resources it creates with `project=json-search-examples`. The containers share a dedicated bridge network. On Podman hosts with iptables and no nft executable, the script selects the iptables driver for its own commands. It leaves the system configuration alone.
 
-Both Containerfiles pin the multi-architecture digests of the Red Hat UBI 9.8 builder and UBI Micro 9.8 runtime images. The builder installs into an empty root with DNF, disables weak dependencies, skips documentation and removes the package cache. UBI Micro has no package manager. Each service runs as UID 1001 with a read-only root, a temporary filesystem at `/tmp` and its own named data volume.
+The runtime Containerfiles pin the multi-architecture digests of the Red Hat UBI 9.8 builder and UBI Micro 9.8 runtime images. The builder installs into an empty root with DNF, disables weak dependencies, skips documentation and removes the package cache. UBI Micro has no package manager. Each service runs as UID 1001 with a read-only root, a temporary filesystem at `/tmp` and its own named data volume.
 
-* [Cassandra](cluster/Containerfile.cassandra) includes headless OpenJDK 21, the imported server, nodetool and utilities used by the launch scripts. The foreground JVM drains on SIGTERM.
+* [Cassandra](cluster/Containerfile.cassandra) includes headless OpenJDK 21, the server, nodetool and utilities used by the launch scripts. The foreground JVM drains on SIGTERM.
 * [Python](cluster/Containerfile.python) builds a separate cqlsh image and one image per app. The builder installs wheels for Python 3.12 and runs each app's `fetch_models.py` to verify model files before copying them into the image. Runtime writes go to `/data` or `/tmp`. Models stay read-only.
+
+## Tested here
+
+The containers were tested on Linux arm64 with rootless Podman 5.4.2. The first server build took about four minutes with the JDK builder image cached and an empty Maven cache. Ant itself took just under two minutes. Model downloads and preparing the catalogue take additional time. Once the images were built, starting the nodes and both apps took about four minutes with empty volumes and just over two minutes with data. The host checks were tested with missing tools and Bash 3.2. The same Containerfiles target x86_64. Docker, x86_64 and macOS have not been tested.
 
 ## Troubleshooting
 
-* **Missing server**  Import a complete build, then rebuild the images. `cluster/check-dist.sh` checks the ignore rule and fails if anything under `dist/` is staged or tracked.
+* **Missing server**  Run `./examples build` or import a complete build first. `cluster/check-dist.sh` checks the ignore rule and fails if anything under `dist/` is staged or tracked.
 * **Port in use**  Set the affected variable to a free port, for example `export STORE_PORT=31552`.
 * **Low memory**  Stop other workloads, reduce `HEAP_MB` or run just the cluster. Check the memory limit of the container engine's VM if it has one.
 * **Slow startup**  Run `./examples status` and check the logs for the first unhealthy service. The initial document and product imports take longer than a restart.
