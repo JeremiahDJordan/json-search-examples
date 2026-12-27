@@ -3,7 +3,12 @@ name: Guide
 on:
   push:
     branches: [main]
-    paths: [docs/**, .github/workflows/pages.yml]
+    paths:
+      - docs/**
+      - README.md
+      - apps/*/README.md
+      - apps/*/images/**
+      - .github/workflows/pages.yml
   workflow_dispatch:
 permissions:
   contents: read

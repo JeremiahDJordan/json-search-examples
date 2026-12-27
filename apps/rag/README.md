@@ -2,7 +2,8 @@
 
 **Preview.** Cassandra JSON search names and options may change before release.
 
-Ask a question about the Apache Cassandra 5.0 documentation. Open a citation to read the passage,
+Follow the [container quick start](../../README.md#quick-start) and open [Folio on port 31451](http://127.0.0.1:31451/).
+Click **How do I list snapshots?** to ask about the Apache Cassandra 5.0 documentation. Open a citation to read the passage,
 then expand **What happened** to inspect the CQL and the bound JSON. Switch to **Workshop** to try
 the same queries on three passages. **Add document** accepts a Markdown or text file or pasted text.
 Use a new collection name or add to one you made.
@@ -12,10 +13,10 @@ Use a new collection name or add to one you made.
   <img src="images/answer-light.webp" alt="Folio answers a question about snapshots, cites a passage with the matching words marked and lists the searches it ran.">
 </picture>
 
-## Five-minute start
+## Run Folio directly with Python
 
 Use Python 3.12 on Linux or an Apple silicon Mac. Run Cassandra with the JSON index. The public 5.0 release
-supplies the documents. The server needs the preview feature. From this directory run
+supplies the documents. The server needs the preview feature. From [apps/rag](./) run
 
 ```sh
 python3.12 -m venv .venv
@@ -25,12 +26,12 @@ python fetch_models.py
 python app.py
 ```
 
-Open [Folio](http://127.0.0.1:31431) and click **How do I list snapshots?** Press Enter to ask
-another question and Shift+Enter for a new line. The first run downloads about 1.2 GB of model files
+Open [Folio on port 31431](http://127.0.0.1:31431/). Press Enter to ask
+a question and Shift+Enter for a new line. The first run downloads about 1.2 GB of model files
 during the fetch step. Startup embeds and writes the passages. Allow extra time on a slow connection or CPU.
 The server runs offline by default. Stop it with Ctrl+C.
 
-### Settings
+### Standalone settings
 
 Set these before starting the server. Run the fetch step with the same `MODEL_DIR` as the server.
 
@@ -102,13 +103,19 @@ git -C "$CASSANDRA_REPO" archive --format=tar.gz cassandra-5.0.9 LICENSE.txt NOT
    following JSON string to the single marker of a prepared statement. The weights give a match
    in a heading more influence than a match in the body.
 
-   ```cql
-   SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
-   ```
+```cql
+SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
+```
 
-   ```json
-   {"filter":{"collection":"Apache Cassandra"},"sort":{"$search":{"query":"How do I list snapshots?","path":{"title":2,"heading":3,"text":1}}}}
-   ```
+```json
+{
+  "filter": {"collection": "Apache Cassandra"},
+  "sort": {"$search": {
+    "query": "How do I list snapshots?",
+    "path": {"title": 2, "heading": 3, "text": 1}
+  }}
+}
+```
 
 3. The encoder turns the full question into 384 numbers. The same prepared statement runs with
    the same filter and a `$vector` sort holding those numbers. The **Meaning** row shows the whole
@@ -124,6 +131,20 @@ git -C "$CASSANDRA_REPO" archive --format=tar.gz cassandra-5.0.9 LICENSE.txt NOT
    For each sentence the app looks for the longest match of at least five consecutive words in a
    heading or passage. Otherwise it keeps the model's leading citation for that sentence. It links
    each distinct source once at the end. Check the passages before relying on the answer.
+
+Try **Workshop** next. Choose **Schedule** under **Section** and ask **Where is the workshop?**
+The words search below can find the Copper Room. The same filter on the vector search keeps
+the packing list out of both rankings.
+
+```json
+{
+  "filter": {"collection": "Workshop", "section": "Schedule"},
+  "sort": {"$search": {
+    "query": "Where is the workshop?",
+    "path": {"title": 2, "heading": 3, "text": 1}
+  }}
+}
+```
 
 ## Change the model
 

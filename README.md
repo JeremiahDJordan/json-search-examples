@@ -19,7 +19,14 @@ This is a preview of JSON search in a Cassandra 5.0 development build. Names and
 
 ## Quick start
 
-From the root of this repository, run
+Get the [repository](https://github.com/JeremiahDJordan/json-search-examples) if you haven't already.
+
+```sh
+git clone https://github.com/JeremiahDJordan/json-search-examples.git
+cd json-search-examples
+```
+
+From the repository root, run
 
 ```sh
 ./examples doctor
@@ -33,6 +40,8 @@ The first build downloads the models and prepares the shop embeddings. On startu
 
 * In Folio, ask **How does compaction work?** Open a citation, then expand **What happened** to see the CQL and JSON.
 * In the shop, search for [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas). Open **How made** to see the queries. [Inventory Admin](http://127.0.0.1:31452/admin?sku=TT-OWR-10000) lets anyone who can reach the shop save a new price or stock count. The shop checks the change with a search.
+
+When you finish, run `./examples down` to stop the apps and cluster. Run `./examples up` to resume with your data. See [Commands](#commands) to remove the data as well.
 
 To use just Cassandra and the CQL shell, run `./examples build cluster` and `./examples up cluster`. Check the three racks and query the first node with
 
@@ -91,7 +100,7 @@ Set environment variables before running the script. Use the same settings for s
 
 By default, the chat image includes a local answer model. Run `ANSWER_MODEL=none ./examples build` to skip that download and save about 1 GiB. The embedding model is still needed for search. With no answer model, the app quotes the passages it finds. You can also set `QUOTES_ONLY=1` when starting the full image.
 
-To use a Chat Completions endpoint, export `OPENAI_BASE_URL` and `OPENAI_MODEL` before running `./examples up`. Choose an address the container can reach. Inside the container, `127.0.0.1` points back to the container itself. Set `OPENAI_API_KEY` in your environment if needed. The script passes these variables, `QUOTES_ONLY` and `PROMPT_BYTES` to the chat container by name. Anyone with access to the container engine can inspect its environment. A remote model receives the question and the retrieved passages. See the [chat settings](apps/rag/) for details.
+To use a Chat Completions endpoint, export `OPENAI_BASE_URL` and `OPENAI_MODEL` before running `./examples up`. Choose an address the container can reach. Inside the container, `127.0.0.1` points back to the container itself. Set `OPENAI_API_KEY` in your environment if needed. The script passes these variables, `QUOTES_ONLY` and `PROMPT_BYTES` to the chat container by name. Anyone with access to the container engine can inspect its environment. A remote model receives the question and the retrieved passages. See the [chat settings](apps/rag/README.md#change-the-model) for details.
 
 The apps connect to the nodes on the cluster network at addresses ending in .11, .12 and .13 on port 9042. Fixed addresses keep Cassandra's view of its peers stable across restarts. Use the included shell for CQL. Drivers outside this network can discover internal addresses they cannot reach.
 
@@ -116,4 +125,3 @@ The containers were tested on Linux arm64 with rootless Podman 5.4.2. The first 
 * **Port in use**  Set the affected variable to a free port, for example `export STORE_PORT=31552`.
 * **Low memory**  Stop other workloads, reduce `HEAP_MB` or run just the cluster. Check the memory limit of the container engine's VM if it has one.
 * **Slow startup**  Run `./examples status` and check the logs for the first unhealthy service. The initial document and product imports take longer than a restart.
-* **CQL shell version warning**  The shell targets Cassandra 5.0.0 and reports the development server's different version. The included shell can still run the queries above.

@@ -1,5 +1,7 @@
 # Application recipes
 
+[Start the example apps](../README.md#quick-start) to inspect these techniques in use. Follow a [shop search](../apps/store/README.md#follow-a-search) or [a question in Folio](../apps/rag/README.md#follow-one-question) from the browser to the CQL statements.
+
 ## Shop with facet counts
 
 A facet counts results by value. For books up to $20, count those tagged *walk*. If a shopper can choose only one tag, replace the selected tag with each alternative in turn. Keep other filters unchanged.

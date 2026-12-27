@@ -2,6 +2,8 @@
 
 Cassandra JSON search is a preview. Names and options may change before release.
 
+Follow the [container quick start](../../README.md#quick-start) and open [the shop on port 31452](http://127.0.0.1:31452/).
+
 This fictional outdoor shop has 6,000 products. Try `wterproof prka`, `Kestrel parkas`, `1004` or `32L`. Open **How made** to see the last action’s prepared CQL, bound values, rows returned and sum of statement times. The drawer omits cursor values.
 
 **Local demo only.** Anyone who can reach the app can change prices and stock. There is no login. Keep it on loopback and use disposable data. Edits require a JSON POST with an Origin whose host matches the shop’s. These browser checks do not authenticate callers. The pack saves prices in browser storage, reserves no stock and places no orders.
@@ -11,11 +13,11 @@ This fictional outdoor shop has 6,000 products. Try `wterproof prka`, `Kestrel p
   <img src="images/catalog-light.webp" alt="The shop's start page with search box, categories, filters with counts and product cards.">
 </picture>
 
-## Run it
+## Run the shop directly with Python
 
-For the three-node containers, follow the [repository quick start](../../README.md). For a standalone shop use Linux on arm64 or x86-64, Python 3.12 (3.11 also works) and a reachable Cassandra build with the preview JSON index. Stock Cassandra lacks this index.
+Use Linux on arm64 or x86-64, Python 3.12 (3.11 also works) and a reachable Cassandra build with the preview JSON index. Stock Cassandra lacks this index.
 
-From the shop directory, with a single preview node in `datacenter1` listening on port 31421, run
+From [apps/store](./), with a single preview node in `datacenter1` listening on port 31421, run
 
 ```sh
 python3.12 -m venv venv
@@ -44,14 +46,43 @@ To run the tests, use a second terminal in this directory with the same environm
 
 ## Follow a search
 
+The links below use the container port `31452`. For a standalone shop, change the port to `31432`.
+
 Start with [store/search.py](store/search.py). The browser calls `GET /api/products`. [store/web.py](store/web.py) converts selected options to typed values and calls `browse`. Open **How made** after each example below to see the actual statement and parameters.
 
-1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31432/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches across the name, brand, tags, subcategory and description. All words must match, even across fields. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character. Try [two typos sorted by price](http://127.0.0.1:31432/?q=wterproof+prka&sort=price_asc). The same words move to a `$match` filter, leaving the single sort slot for price.
-2. **Suggestions and numbers.** Type `stormr` to search word prefixes on the unstemmed name and brand paths. Product-number fragments use `$like` on SKU. At five characters or more, a key-only lookup checks whether the number exists before applying filters. Only a missing number triggers `$fuzzy`. Try [a mistyped number](http://127.0.0.1:31432/?q=TT-OWR-44496). Known capacities such as `32L` match the sizes array.
-3. **Filters.** In [Outerwear](http://127.0.0.1:31432/?category=outerwear) open Insulation and pick Merino. `filters` produces a nested path condition on `specs.insulation`. Choosing a different category clears size and category-specific options. Other groups replace their own selection while retaining all others. Price bands include the lower bound and exclude the upper bound.
-4. **Meaning.** Try [a rainy hike](http://127.0.0.1:31432/?q=something+warm+for+a+rainy+hike&mode=hybrid). Only text queries sorted by relevance can combine rankings. `hybrid` asks for 60 text hits with any word and 60 vector neighbors with 120 candidates under the same filters. Each list contributes `1 / (60 + rank)` per product, starting at rank 1. The combined list has at most 120 items. Field sorting switches back to all-word keyword search. Hybrid hides counts because a lexical count would miss vector-only hits.
-5. **Similar items.** [A product](http://127.0.0.1:31432/product/TT-OWR-10000) takes one primary-key read and one vector search. `similar` uses the saved vector, excludes the current ID and filters by availability, price and optionally category before choosing six neighbors from 60 candidates.
-6. **Edits.** [Edit that product](http://127.0.0.1:31432/admin?sku=TT-OWR-10000). The app reads the document, changes the price, stock and availability together, then searches for all three fields and the SKU. Look at the three statements before starting another search. Already open pages need a refresh. Concurrent editors can overwrite each other.
+1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches across the name, brand, tags, subcategory and description. All words must match, even across fields. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character.
+
+```json
+{
+  "sort": {"$search": {
+    "query": "Kestrel parkas",
+    "matchCriteria": "all",
+    "fuzzy": {"maxEdits": 2, "prefixLength": 1},
+    "path": {"name": 4, "brand": 2.5, "tags": 2, "subcategory": 1.5, "description": 1}
+  }}
+}
+```
+
+Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=price_asc). The words move to a `$match` filter, leaving the single sort slot for price.
+
+```json
+{
+  "filter": {
+    "name, brand, tags, subcategory, description": {"$match": {
+      "query": "wterproof prka",
+      "matchCriteria": "all",
+      "fuzzy": {"maxEdits": 2, "prefixLength": 1}
+    }}
+  },
+  "sort": {"price": 1}
+}
+```
+
+2. **Suggestions and numbers.** Type `stormr` to search word prefixes on the unstemmed name and brand paths. Product-number fragments use `$like` on SKU. At five characters or more, a key-only lookup checks whether the number exists before applying filters. Only a missing number triggers `$fuzzy`. Try [a mistyped number](http://127.0.0.1:31452/?q=TT-OWR-44496). Known capacities such as `32L` match the sizes array.
+3. **Filters.** In [Outerwear](http://127.0.0.1:31452/?category=outerwear) open Insulation and pick Merino. `filters` produces a nested path condition on `specs.insulation`. Choosing a different category clears size and category-specific options. Other groups replace their own selection while retaining all others. Price bands include the lower bound and exclude the upper bound.
+4. **Meaning.** Try [a rainy hike](http://127.0.0.1:31452/?q=something+warm+for+a+rainy+hike&mode=hybrid). Only text queries sorted by relevance can combine rankings. `hybrid` asks for 60 text hits with any word and 60 vector neighbors with 120 candidates under the same filters. Each list contributes `1 / (60 + rank)` per product, starting at rank 1. The combined list has at most 120 items. Field sorting switches back to all-word keyword search. Hybrid hides counts because a lexical count would miss vector-only hits.
+5. **Similar items.** [A product](http://127.0.0.1:31452/product/TT-OWR-10000) takes one primary-key read and one vector search. `similar` uses the saved vector, excludes the current ID and filters by availability, price and optionally category before choosing six neighbors from 60 candidates.
+6. **Edits.** [Edit that product](http://127.0.0.1:31452/admin?sku=TT-OWR-10000). The app reads the document, changes the price, stock and availability together, then searches for all three fields and the SKU. Look at the three statements before starting another search. Already open pages need a refresh. Concurrent editors can overwrite each other.
 
 | A product | How made, for a search by meaning |
 | --- | --- |

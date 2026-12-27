@@ -9,14 +9,27 @@ document.addEventListener('DOMContentLoaded', () => {
   const theme = document.getElementById('theme');
   const menu = document.getElementById('menu');
   const nav = document.getElementById('chapters');
-  function label() {
-    theme.textContent = root.dataset.theme === 'dark' ? 'Light' : 'Dark';
+  for (const image of document.querySelectorAll('main img')) {
+    const frame = image.closest('picture') || image;
+    const link = document.createElement('a');
+    frame.replaceWith(link);
+    link.append(frame);
+    const update = () => { link.href = image.currentSrc; };
+    image.addEventListener('load', update);
+    if (image.complete) update();
   }
-  label();
+  function applyTheme() {
+    const dark = root.dataset.theme === 'dark';
+    theme.textContent = dark ? 'Light' : 'Dark';
+    for (const source of document.querySelectorAll('picture source')) {
+      source.media = dark ? 'all' : 'not all';
+    }
+  }
+  applyTheme();
   theme.onclick = () => {
     root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark';
     try { localStorage.setItem('theme', root.dataset.theme); } catch {}
-    label();
+    applyTheme();
   };
   function toggleMenu(show) {
     nav.classList.toggle('open', show);

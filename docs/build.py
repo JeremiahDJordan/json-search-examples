@@ -1,5 +1,4 @@
-"""Build a static site with only local links from the Markdown guide."""
-import html
+"""Build a static site from the guide and the example app READMEs."""
 import re
 import shutil
 import zipfile
@@ -13,13 +12,49 @@ from examples.render import sync
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT / 'site'
-PAGES = sorted(ROOT.glob('[0-9]*.md'))
+REPO = ROOT.parent
+GITHUB = 'https://github.com/JeremiahDJordan/json-search-examples'
+CHAPTERS = sorted(ROOT.glob('[0-9]*.md'))
+APPS = {
+    REPO / 'README.md': ('setup.html', 'Build and start'),
+    REPO / 'apps/rag/README.md': ('folio.html', 'Folio'),
+    REPO / 'apps/store/README.md': ('shop.html', 'Tarn &amp; Timber'),
+}
+PAGES = CHAPTERS + list(APPS)
 NAV = ['Quickstart', 'Index options', 'Filters', 'Sorting and paging', 'Text search',
        'Vector search', 'Recipes', 'Drivers', 'Reference']
+NAV.extend(label for _, label in APPS.values())
 
 
 def url(page):
+    if page in APPS:
+        return APPS[page][0]
     return 'index.html' if page == PAGES[0] else page.stem + '.html'
+
+
+def link(page, href):
+    if href == 'https://jeremiahdjordan.github.io/json-search-examples/':
+        return 'index.html'
+    if href.startswith(('#', 'https://', 'http://')):
+        return href
+    path, _, fragment = href.partition('#')
+    target = (page.parent / path).resolve()
+    if target.is_dir() and target != page.parent and target / 'README.md' in APPS:
+        target /= 'README.md'
+    if target in PAGES:
+        path = url(target)
+    elif page in APPS:
+        kind = 'tree' if target.is_dir() else 'blob'
+        path = f'{GITHUB}/{kind}/main/{target.relative_to(REPO)}'
+    return path + ('#' + fragment if fragment else '')
+
+
+def screenshot(page, match):
+    source = (page.parent / match[2]).resolve()
+    destination = SITE / source.relative_to(REPO)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(source, destination)
+    return f'{match[1]}="{destination.relative_to(SITE)}"'
 
 
 def code_block(match):
@@ -37,29 +72,44 @@ def code_block(match):
 
 
 def page_html(page, index):
-    md = markdown.Markdown(extensions=['fenced_code', 'tables', 'toc'])
+    md = markdown.Markdown(extensions=['fenced_code', 'tables', 'toc', 'sane_lists'])
     body = md.convert(page.read_text())
     title = md.toc_tokens[0]['name']
     sections = md.toc_tokens[0]['children']
     body = re.sub(r'<pre><code class="language-(\w+)">(.*?)</code></pre>', code_block, body, flags=re.S)
     body = body.replace('-Dcassandra.index.json.named_partitions=true',
                         '-Dcassandra.<wbr>index.<wbr>json.<wbr>named_partitions=true')
-    for other in PAGES:
-        body = body.replace(f'href="{other.name}', f'href="{url(other)}')
+    body = re.sub(r'href="([^"]+)"', lambda m: f'href="{link(page, m[1])}"', body)
+    if page in APPS:
+        body = re.sub(r'(src|srcset)="([^"]+\.webp)"', lambda m: screenshot(page, m), body)
+
     def inline(match):
         return '<figure>' + (ROOT / match[1]).read_text() + '</figure>'
     body = re.sub(r'<p><img alt="[^"]*" src="([-a-z]+\.svg)" /></p>', inline, body)
     links = ''
     for n, item in enumerate(PAGES):
         current = ' aria-current="page"' if item == page else ''
-        links += f'<a href="{url(item)}"{current}><span>{n + 1:02}</span>{NAV[n]}</a>'
-    contents = ''.join(f'<a href="#{s["id"]}">{s["name"]}</a>' for s in sections)
+        if n == len(CHAPTERS):
+            links += '<div class="label">Example apps</div>'
+        number = f'<span>{n + 1:02}</span>' if item in CHAPTERS else ''
+        links += f'<a href="{url(item)}"{current}>{number}{NAV[n]}</a>'
+    category = 'apps' if page in APPS else 'guide'
+    group = 'Example apps' if page in APPS else f'Chapter {index+1:02}'
+    contents = ''
+    for section in sections:
+        contents += f'<a href="#{section["id"]}">{section["name"]}</a>'
+        if page in APPS:
+            for child in section['children']:
+                contents += f'<a class="sub" href="#{child["id"]}">{child["name"]}</a>'
+    if page in APPS:
+        menu = f'<details class="sections"><summary>On this page</summary>{contents}</details>'
+        body = body.replace('</h1>', '</h1>' + menu, 1)
     prev = f'<a href="{url(PAGES[index-1])}">← {NAV[index-1]}</a>' if index else ''
     following = f'<a href="{url(PAGES[index+1])}">{NAV[index+1]} →</a>' if index+1 < len(PAGES) else ''
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{html.escape(title)} · Cassandra JSON search</title>
+<title>{title} · Cassandra JSON search</title>
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script></head>
 <body><a class="skip" href="#main">Skip to article</a>
@@ -71,8 +121,8 @@ JSON search</a><span class="product">Cassandra 5.0</span>
 <button id="menu" aria-controls="chapters" aria-expanded="false">Chapters</button>
 <button id="theme" aria-label="Switch theme">Theme</button></div></header>
 <div class="grid"><nav id="chapters" aria-label="Chapters"><div class="label">User guide</div>{links}
-<a class="download" href="examples.zip">Download examples ↓</a></nav>
-<main id="main" tabindex="-1"><div class="eyebrow">Chapter {index+1:02} <i></i> {NAV[index]}</div>
+<a class="download" href="examples.zip">Guide examples (.zip) ↓</a></nav>
+<main id="main" class="{category}" tabindex="-1"><div class="eyebrow">{group} <i></i> {NAV[index]}</div>
 {body}<footer>{prev}<span></span>{following}</footer></main>
 <aside><div class="label">On this page</div>{contents}</aside></div>
 <div id="message" role="status"></div></body></html>"""

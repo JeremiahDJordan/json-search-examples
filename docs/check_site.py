@@ -1,4 +1,5 @@
 """Check the offline guide and capture reference screenshots in Chromium."""
+import json
 from pathlib import Path
 from urllib.parse import urlparse, unquote
 
@@ -7,14 +8,42 @@ check('browser', 'site')
 
 from playwright.sync_api import Error, sync_playwright
 
-from build import SITE, ROOT
+from build import GITHUB, PAGES, REPO, SITE, ROOT, url
 
 shots = ROOT / 'shots'
 shots.mkdir(exist_ok=True)
 chrome = chromium()
 files = sorted(SITE.glob('*.html'))
-if len(files) != 9:
+screenshots = {'setup': 2, 'folio': 1, 'shop': 3}
+if {file.name for file in files} != {url(page) for page in PAGES}:
     raise SystemExit('Missing pages. Run python3 build.py before checking the site.')
+
+
+def check_images(page, theme):
+    page.wait_for_function("""theme => [...document.images].every(image =>
+        image.complete && image.naturalWidth && image.closest('a').href === image.currentSrc &&
+        (!image.closest('picture') || image.currentSrc.endsWith('-' + theme + '.webp')))""",
+                           arg=theme, timeout=3000)
+
+
+def check_link(link, ids):
+    parsed = urlparse(link)
+    if link.startswith(GITHUB + '/'):
+        kind, branch, path = link[len(GITHUB) + 1:].split('/', 2)
+        assert branch == 'main' and kind in ('blob', 'tree'), link
+        target = REPO / unquote(path)
+        assert target.is_file() if kind == 'blob' else target.is_dir(), link
+    elif parsed.scheme == 'https':
+        assert parsed.hostname in ('github.com', 'huggingface.co', 'developer.apple.com'), link
+    elif parsed.scheme == 'http':
+        assert parsed.hostname == '127.0.0.1' and parsed.port in (31431, 31432, 31451, 31452), link
+    else:
+        target = Path(unquote(parsed.path))
+        assert parsed.scheme == 'file' and target.is_file() and target.is_relative_to(SITE), link
+        if parsed.fragment:
+            assert parsed.fragment in ids[target], link
+
+
 with sync_playwright() as playwright:
     try:
         browser = playwright.chromium.launch(executable_path=chrome)
@@ -34,7 +63,25 @@ with sync_playwright() as playwright:
                 page.goto(file.as_uri())
                 assert page.locator('html').get_attribute('data-theme') == theme
                 assert page.locator('nav a[aria-current=page]').count() == 1
-                assert page.locator('img').count() == 0
+                assert page.locator('img').count() == screenshots.get(file.stem, 0)
+                if file.stem in screenshots:
+                    check_images(page, theme)
+                    page.locator('#theme').click()
+                    check_images(page, 'light' if theme == 'dark' else 'dark')
+                    page.locator('#theme').click()
+                    check_images(page, theme)
+                    if width == 390:
+                        page.locator('.sections summary').click()
+                        assert page.locator('.sections a').first.is_visible()
+                        page.locator('.sections summary').click()
+                if file.stem in ('folio', 'shop'):
+                    queries = page.locator('.snippet.json code').all_text_contents()
+                    assert len(queries) == 2
+                    for query in queries:
+                        assert 'sort' in json.loads(query)
+                if file.stem == 'folio':
+                    assert page.locator('#on-a-mac').count() == 1
+                    assert page.locator('.snippet.cql').count() == 1
                 assert page.locator('.snippet .copy').count() == page.locator('pre').count() > 0
                 page.locator('.skip').focus()
                 page.keyboard.press('Enter')
@@ -46,7 +93,7 @@ with sync_playwright() as playwright:
                 assert not bad, (file, width, bad)
                 targets.extend(page.locator('a').evaluate_all('(links) => links.map(a=>a.href)'))
                 ids[file] = page.locator('[id]').evaluate_all('(els) => els.map(el=>el.id)')
-                if file.stem in ('index', '03-filters', '06-vectors', '09-reference'):
+                if file.stem in screenshots or file.stem in ('index', '03-filters', '06-vectors', '09-reference'):
                     page.screenshot(path=str(shots / f'{file.stem}-{width}-{theme}.png'))
                 if width == 390 and file.stem in ('02-index', '03-filters', '09-reference'):
                     section = {'02-index': 'one-partition-per-tenant', '03-filters': 'try-each-operator',
@@ -63,11 +110,7 @@ with sync_playwright() as playwright:
                     page.locator('td .copy').filter(has_text='Copied').first.wait_for(timeout=2000)
                     assert not page.evaluate('window.getSelection().toString()')
             for link in targets:
-                parsed = urlparse(link)
-                target = Path(unquote(parsed.path))
-                assert target.is_file() and target.is_relative_to(SITE), link
-                if parsed.fragment:
-                    assert parsed.fragment in ids[target], link
+                check_link(link, ids)
             if width == 390:
                 page.locator('#menu').focus()
                 page.keyboard.press('Enter')

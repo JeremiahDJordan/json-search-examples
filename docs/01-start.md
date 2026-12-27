@@ -16,7 +16,7 @@ A bookshop stores one catalog entry per row. To find a walking guide by its ID, 
 
 ## Five-minute start
 
-Use cqlsh on a build with the JSON index and a fresh `guide` keyspace. This script assumes one node in `datacenter1`. In production use NetworkTopologyStrategy with your data center names and normally three replicas each. On the three-node example cluster, use `dc1` and 3 from the start.
+Use cqlsh on a build with the JSON index and a fresh `guide` keyspace. This script assumes one node in `datacenter1`. In production use NetworkTopologyStrategy with your data center names and normally three replicas each. For the [example apps and their three-node cluster](../README.md#quick-start), use `dc1` and 3 from the start.
 
 Run [start.cql](examples/start.cql). The embedding column and its index prepare for [similarity search](06-vectors.md). The first read uses only `by_book`.
 
