@@ -85,6 +85,9 @@ def test_filters_and_counts(shops):
     root = search(first)
     assert count(root, "category", "packs") == "100+"
     assert all("count" not in option for option in root["facets"]["brand"])
+    for option in root["facets"]["rating"]:
+        # A browser writes 4.0 as 4.
+        assert search(first, rating=f"{option['value']:g}")["products"]
     choices = dict(category="outerwear", size="M", color="pine", brand="Kestrel Craft")
     result = search(first, **choices, groups="category,specs.insulation", **{"specs.insulation": "merino"})
     assert result["products"]

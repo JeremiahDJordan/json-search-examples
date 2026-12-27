@@ -89,7 +89,7 @@ def similar(product, embedding, same_category):
 def choices(category):
     sizes = SIZES.get(category, []) if category else list(dict.fromkeys(s for group in SIZES.values() for s in group))
     groups = {"in_stock": [True], "category": list(CATEGORY_LABELS), "price": list(BANDS),
-              "rating": [4.5, 4.0, 3.5], "brand": BRANDS, "color": COLORS}
+              "rating": [4.5, 4, 3.5], "brand": BRANDS, "color": COLORS}
     if sizes:
         groups["size"] = sizes
     for key, values in SPECS.get(category, {}).items():
