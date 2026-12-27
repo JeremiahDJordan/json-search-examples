@@ -1,0 +1,8 @@
+# The server build isn't part of this repository, see README.md
+/dist/
+venv/
+.venv/
+node_modules/
+__pycache__/
+models/
+.env
