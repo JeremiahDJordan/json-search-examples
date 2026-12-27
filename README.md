@@ -2,7 +2,7 @@
 
 This is a preview of JSON search in a Cassandra 5.0 development build. Names and options may change before release.
 
-* The [guide](docs/) covers indexing a JSON document in a text column and searching it with CQL.
+* The [guide](https://jeremiahdjordan.github.io/json-search-examples/) ([source](docs/)) covers indexing a JSON document in a text column and searching it with CQL.
 * [Folio, the document chat app](apps/rag/) answers questions from the Cassandra documentation and cites the passages it used. You can add your own Markdown or text files.
 * [Tarn & Timber, the sample shop](apps/store/) searches 6,000 outdoor products. Try a misspelled name, compare filter counts or edit stock and search for the change.
 * The [cluster](cluster/) runs three nodes on one machine. The apps use separate keyspaces in one data centre, `dc1`, with one replica per rack.
