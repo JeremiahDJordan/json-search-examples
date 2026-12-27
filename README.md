@@ -3,8 +3,8 @@
 This is a preview of JSON search in a Cassandra 5.0 development build. Names and options may change before release.
 
 * The [guide](docs/) covers indexing a JSON document in a text column and searching it with CQL.
-* [Folio, the document chat app](apps/rag/) finds passages in the Cassandra documentation and uses a local model to answer questions. You can add your own documents.
-* [Tarn & Timber, the sample shop](apps/store/) searches a sample catalogue. Try a few letters of a product name, change a filter and inspect the query.
+* [Folio, the document chat app](apps/rag/) answers questions from the Cassandra documentation and cites the passages it used. You can add your own Markdown or text files.
+* [Tarn & Timber, the sample shop](apps/store/) searches 6,000 outdoor products. Try a misspelled name, compare filter counts or edit stock and search for the change.
 * The [cluster](cluster/) runs three nodes on one machine. The apps use separate keyspaces in one data centre, `dc1`, with one replica per rack.
 
 ## What you need
@@ -26,6 +26,9 @@ From the root of this repository, run
 The first command checks for missing tools and shows install commands for your platform. It never installs anything. On macOS, put Homebrew's Bash first on `PATH`. For Podman on macOS, run `podman machine init --memory 12288 --disk-size 60` once, then `podman machine start`. For Docker Desktop, start the app and check the limits under **Settings → Resources**. On a new Mac installation, the script can check free space inside Docker Desktop only after the first Cassandra image is built.
 
 The first build downloads the models and prepares the shop embeddings. On startup the script waits for each node to accept CQL before it starts the next. The apps create their tables and indexes and load the examples on first use. Wait for the script to print the addresses, then open [document chat](http://127.0.0.1:31451/) or [the shop](http://127.0.0.1:31452/).
+
+* In Folio, ask **How does compaction work?** Open a citation, then expand **What happened** to see the CQL and JSON.
+* In the shop, search for [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas). Open **How made** to see the queries. [Inventory Admin](http://127.0.0.1:31452/admin?sku=TT-OWR-10000) lets anyone who can reach the shop save a new price or stock count. The shop checks the change with a search.
 
 To use just Cassandra and the CQL shell, run `./examples build cluster` and `./examples up cluster`. Check the three racks and query the first node with
 
