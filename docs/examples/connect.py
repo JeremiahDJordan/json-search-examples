@@ -1,4 +1,5 @@
 import os
+import socket
 from contextlib import contextmanager
 
 from prereqs import check
@@ -17,9 +18,11 @@ def cluster():
     endpoints = [point.strip().rsplit(':', 1) for point in contacts.split(',')]
     profile = ExecutionProfile(load_balancing_policy=DCAwareRoundRobinPolicy(local_dc=dc),
                                consistency_level=ConsistencyLevel.LOCAL_QUORUM)
+    # Disable Nagle's algorithm so requests over 4 KiB do not stall on delayed ACKs.
+    sockopts = [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
     try:
         with Cluster([(host, int(port)) for host, port in endpoints], protocol_version=5,
-                     execution_profiles={EXEC_PROFILE_DEFAULT: profile}) as client:
+                     execution_profiles={EXEC_PROFILE_DEFAULT: profile}, sockopts=sockopts) as client:
             yield client
     except (NoHostAvailable, UnresolvableContactPoints):
         raise SystemExit(f'No usable Cassandra node at {contacts}. Check CASSANDRA_CONTACT_POINTS, '

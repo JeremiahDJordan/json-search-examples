@@ -6,7 +6,7 @@ Run these [examples](examples/README.md) after loading the catalog. They read fi
 
 ## Python
 
-[search.py](examples/search.py) uses [connect.py](examples/connect.py). It processes the current page once and passes its state to the next execution. The connection uses protocol v5 and LOCAL_QUORUM.
+[search.py](examples/search.py) uses [connect.py](examples/connect.py). It processes the current page once and passes its state to the next execution. The connection uses protocol v5 and LOCAL_QUORUM. Pass `sockopts=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]` to `Cluster` so requests larger than the driver's 4 KiB write buffer do not wait on Nagle's algorithm and delayed ACKs. The Java and Node.js drivers enable `TCP_NODELAY` by default.
 
 <!-- example search.py -->
 
