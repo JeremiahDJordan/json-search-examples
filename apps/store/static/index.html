@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tarn &amp; Timber — Field &amp; Cabin Goods</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to content</a>
+
+  <div class="preview-ribbon">
+    Cassandra JSON search preview. Names and options may change. No real orders or payments.
+  </div>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand-link" href="/">
+        <span class="brand-mark" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 19L10 6l4 7 3-4 4 10H3z"/>
+          </svg>
+        </span>
+        <span class="brand-wordmark">
+          <span class="brand-name">Tarn &amp; Timber</span>
+          <span class="brand-sub">Field &amp; Cabin Outfitter</span>
+        </span>
+      </a>
+
+      <div class="header-search">
+        <form id="global-search-form" class="search-form" role="search">
+          <label for="global-search-input" class="sr-only">Search products</label>
+          <input
+            id="global-search-input"
+            class="search-input"
+            type="search"
+            autocomplete="off" maxlength="200"
+            role="combobox"
+            aria-autocomplete="list"
+            aria-expanded="false"
+            aria-controls="suggest-list"
+            placeholder="Search gear or SKU"
+          >
+          <button type="button" id="search-clear-btn" class="search-clear" aria-label="Clear search">✕</button>
+          <button type="button" id="meaning-toggle-btn" class="meaning-toggle" aria-pressed="false" aria-label="Search by meaning" title="Combine full-text search with local semantic vector embeddings (RRF)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8L19 16z"/></svg>
+            <span>By meaning</span>
+          </button>
+          <button type="submit" class="search-submit">Search</button>
+        </form>
+        <ul id="suggest-list" class="suggest-list" role="listbox" aria-label="Search suggestions"></ul>
+      </div>
+
+      <div class="header-actions">
+        <a class="btn btn-ghost btn-hide-xs" href="/admin">Admin</a>
+        <button type="button" id="open-trace-btn" class="btn trace-pill" aria-controls="trace-drawer">
+          <span>How made</span>
+          <small id="trace-btn-meta"></small>
+        </button>
+        <button type="button" id="theme-toggle" class="btn btn-ghost">Dark</button>
+        <button type="button" id="open-cart-btn" class="btn" aria-controls="cart-drawer">
+          <span>Pack</span>
+          <span id="cart-count" class="count-badge">0</span>
+        </button>
+      </div>
+    </div>
+
+    <nav hidden class="cat-strip" aria-label="Product categories">
+      <div class="cat-strip-inner">
+        <button type="button" class="cat-tab" data-category="">All Gear</button>
+        <button type="button" class="cat-tab" data-category="outerwear">Outerwear</button>
+        <button type="button" class="cat-tab" data-category="footwear">Footwear</button>
+        <button type="button" class="cat-tab" data-category="packs">Packs &amp; Bags</button>
+        <button type="button" class="cat-tab" data-category="camp-kitchen">Camp Kitchen</button>
+        <button type="button" class="cat-tab" data-category="lighting-tools">Lighting &amp; Tools</button>
+        <button type="button" class="cat-tab" data-category="cabin-goods">Cabin Goods</button>
+        <a class="cat-tab" href="/admin" style="margin-left:auto">Inventory Admin →</a>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main-content" class="page-wrap">
+  <div id="catalog" hidden>
+    <section class="hero-strip" aria-label="Store introduction">
+      <div>
+        <h1 class="hero-title">Gear built for wet ridges and cold cabins.</h1>
+        <p class="hero-sub">Explore 6,000 items. Search by name, product number or meaning, then open How made to see the queries.</p>
+      </div>
+      <div class="sample-chips">
+        <span class="sample-label">Try:</span>
+        <button type="button" class="chip-btn" data-sample-query="something warm for a rainy hike" data-sample-mode="hybrid">“something warm for a rainy hike”</button>
+        <button type="button" class="chip-btn" data-sample-query="wterproof prka" data-sample-mode="keyword">“wterproof prka” (typo)</button>
+        <button type="button" class="chip-btn" data-sample-query="1004" data-sample-mode="keyword">SKU “1004”</button>
+        <button type="button" class="chip-btn" data-sample-query="titanium coffee" data-sample-mode="hybrid">“titanium coffee”</button>
+      </div>
+    </section>
+
+    <div class="catalog-layout">
+      <div id="desktop-filters"><aside id="facet-sidebar" class="facet-sidebar" aria-label="Product filters">
+        <p class="facet-note">Loading filters…</p>
+      </aside></div>
+
+      <section aria-label="Product catalog">
+        <div class="results-toolbar">
+          <div id="results-summary" role="status" class="results-summary">Loading catalog…</div>
+          <div class="toolbar-controls">
+            <button type="button" id="mobile-filter-btn" class="btn mobile-filter-btn">Filters</button>
+            <label for="sort-select" class="sr-only">Sort products</label>
+            <select id="sort-select" class="sort-select">
+              <option value="relevance">Sort: Relevance</option>
+              <option value="rating">Sort: Top Rated</option>
+              <option value="price_asc">Sort: Price Low → High</option>
+              <option value="price_desc">Sort: Price High → Low</option>
+              <option value="newest">Sort: Newest</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="active-filters" class="active-filters"></div>
+        <div id="catalog-banner" role="status"></div>
+
+        <div id="product-grid" class="product-grid"></div>
+
+        <div id="empty-state" class="empty-state" hidden>
+          <h2>No matching gear found</h2>
+          <p>Try widening a filter, checking another category, or searching by meaning.</p>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <button type="button" id="empty-try-meaning-btn" class="btn btn-warm" hidden>Search by meaning instead</button>
+            <button type="button" id="empty-clear-btn" class="btn btn-primary">Reset filters</button>
+          </div>
+        </div>
+
+        <div id="pager-bar" class="pager-bar"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="product" hidden>
+    <nav id="product-breadcrumb" class="breadcrumb" aria-label="Breadcrumb">
+      <a href="/">All Gear</a>
+    </nav>
+
+    <section id="product-detail">
+      <p class="facet-note">Loading product…</p>
+    </section>
+
+    <section aria-labelledby="similar-heading">
+      <div class="section-header">
+        <div>
+          <h2 id="similar-heading">Similar gear in stock</h2>
+          <p class="facet-note" style="margin:2px 0 0">In stock at 50% to 160% of this price, ranked by vector similarity.</p>
+        </div>
+        <label style="display:inline-flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;cursor:pointer">
+          <input type="checkbox" id="same-cat-toggle">
+          <span>Same category only</span>
+        </label>
+      </div>
+      <div id="similar-grid" class="product-grid"></div>
+    </section>
+  </div>
+  <div id="admin" hidden>
+    <div style="margin-bottom:18px">
+      <h1 style="margin:0 0 4px;font-family:var(--font-serif);font-size:26px">Inventory Admin</h1>
+      <p style="margin:0;color:var(--ink-muted)">Local demo with no login. Anyone who can reach this app can edit the shared prices and stock. Use disposable data.</p>
+    </div>
+
+    <div class="admin-grid">
+      <section class="panel" aria-label="Find a product">
+        <h2 style="margin:0 0 10px;font-family:var(--font-serif);font-size:18px">Pick a product</h2>
+        <form id="admin-search-form">
+          <label for="admin-search-input" class="sr-only">Filter by SKU or name</label>
+          <input id="admin-search-input" class="form-input" type="search" maxlength="200" placeholder="SKU or product name">
+          <button type="submit" class="btn btn-primary">Find</button>
+        </form>
+        <ul id="admin-results" class="admin-list">
+          <li class="trace-note">Loading products…</li>
+        </ul>
+      </section>
+
+      <section id="admin-editor" class="panel" aria-label="Edit price and stock">
+        <p class="trace-note">Choose a product to update its price and stock.</p>
+      </section>
+    </div>
+  </div>
+  </main>
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <span><strong>Tarn &amp; Timber</strong> · Fictional catalog</span>
+      <span><a href="/admin" style="text-decoration:underline">Inventory Admin</a> · Open <em>How made</em> on any page to inspect the CQL and bound values.</span>
+    </div>
+  </footer>
+
+  <dialog id="mobile-filter-drawer" aria-label="Filters" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2>Filters</h2>
+      <button type="button" class="btn btn-sm" data-close-overlay>Close</button>
+    </div>
+    <div id="mobile-facet-body" class="drawer-body"></div>
+  </dialog>
+
+  <dialog id="trace-drawer" aria-label="How this page was made" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2>How this page was made</h2>
+      <button type="button" class="btn btn-sm" data-close-overlay>Close</button>
+    </div>
+    <div id="trace-body" class="drawer-body">
+      <p class="trace-note">Run a search or browse a category to inspect the CQL and bound values.</p>
+    </div>
+  </dialog>
+
+  <dialog id="cart-drawer" aria-label="Your pack" role="dialog" aria-modal="true">
+    <div class="drawer-head">
+      <h2>Your pack</h2>
+      <button type="button" class="btn btn-sm" data-close-overlay>Close</button>
+    </div>
+    <p class="trace-note" style="padding:12px">Saved prices only. Your pack does not reserve stock or track price changes.</p>
+    <div id="cart-body" class="drawer-body"></div>
+    <div class="drawer-foot">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:700">
+        <span>Subtotal</span>
+        <span id="cart-subtotal">$0.00</span>
+      </div>
+      <button type="button" id="cart-checkout-btn" class="btn btn-warm" style="width:100%">Demo checkout</button>
+    </div>
+  </dialog>
+
+  <dialog id="checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-modal-title">
+    <h2 id="checkout-modal-title">Demonstration only</h2>
+    <p id="checkout-demo-summary" style="font-weight:600;margin:0 0 8px"></p>
+    <p style="color:var(--ink-muted);margin:0 0 18px">
+      Tarn &amp; Timber is an invented storefront built to demonstrate Cassandra JSON search and vector retrieval. No payment is processed, no account is created, and no order is placed.
+    </p>
+    <div style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap">
+      <button type="button" id="checkout-clear-btn" class="btn">Empty demo pack</button>
+      <button type="button" class="btn btn-primary" data-close-overlay>Keep browsing</button>
+    </div>
+  </dialog>
+  <script type="module" src="/static/shop.js"></script>
+</body>
+</html>

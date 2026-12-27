@@ -1,0 +1,200 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+  <symbol id="jacket" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M134 52 C136 28 184 28 186 52 L176 68 H144 Z" fill="var(--light)" stroke="#1C2420" stroke-width="2.2"/>
+    <path d="M128 56 L84 82 L68 176 L96 184 L112 114 L108 212 H212 L208 114 L224 184 L252 176 L236 82 L192 56 L160 68 Z" fill="var(--primary)"/>
+    <path d="M128 58 L160 70 L192 58 L208 86 H112 Z" fill="var(--trim)" opacity="0.24" stroke="none"/>
+    <line x1="160" y1="68" x2="160" y2="212" stroke="var(--trim)" stroke-width="3"/>
+    <circle cx="160" cy="80" r="3" fill="var(--trim)" stroke="#1C2420" stroke-width="1.4"/>
+    <path d="M120 144 H148 V176 H120 Z M172 144 H200 V176 H172 Z" fill="var(--light)" opacity="0.45" stroke="#1C2420" stroke-width="1.8"/>
+    <rect x="68" y="168" width="28" height="10" rx="2" fill="var(--trim)" transform="rotate(14 82 173)"/>
+    <rect x="224" y="168" width="28" height="10" rx="2" fill="var(--trim)" transform="rotate(-14 238 173)"/>
+    </g>
+  </symbol>
+  <symbol id="insulated" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M134 52 C136 28 184 28 186 52 L176 68 H144 Z" fill="var(--light)" stroke="#1C2420" stroke-width="2.2"/>
+    <path d="M128 56 L84 82 L68 176 L96 184 L112 114 L108 212 H212 L208 114 L224 184 L252 176 L236 82 L192 56 L160 68 Z" fill="var(--primary)"/>
+    <path d="M128 58 L160 70 L192 58 L208 86 H112 Z" fill="var(--trim)" opacity="0.24" stroke="none"/>
+    <line x1="160" y1="68" x2="160" y2="212" stroke="var(--trim)" stroke-width="3"/>
+    <circle cx="160" cy="80" r="3" fill="var(--trim)" stroke="#1C2420" stroke-width="1.4"/>
+    <g stroke="#1C2420" stroke-width="1.4" opacity="0.35"><line x1="118" y1="98" x2="202" y2="98"/><line x1="115" y1="128" x2="205" y2="128"/><line x1="113" y1="158" x2="207" y2="158"/><line x1="112" y1="186" x2="208" y2="186"/></g>
+    <rect x="68" y="168" width="28" height="10" rx="2" fill="var(--trim)" transform="rotate(14 82 173)"/>
+    <rect x="224" y="168" width="28" height="10" rx="2" fill="var(--trim)" transform="rotate(-14 238 173)"/>
+    </g>
+  </symbol>
+  <symbol id="trousers" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M126 52 H194 L208 214 H168 L160 120 L152 214 H112 Z" fill="var(--primary)"/>
+    <path d="M126 52 H194 V68 H126 Z" fill="var(--trim)"/>
+    <line x1="160" y1="68" x2="160" y2="112"/>
+    <path d="M126 84 L144 96 M194 84 L176 96" stroke="var(--light)" stroke-width="2.5"/>
+    <rect x="122" y="128" width="22" height="28" rx="3" fill="var(--light)" opacity="0.45"/>
+    <rect x="176" y="128" width="22" height="28" rx="3" fill="var(--light)" opacity="0.45"/>
+    </g>
+  </symbol>
+  <symbol id="boot" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M92 68 H152 L162 126 L224 148 C240 154 246 168 242 182 H88 Z" fill="var(--primary)"/>
+    <path d="M92 68 H152 V86 H92 Z" fill="var(--light)"/>
+    <path d="M84 182 H246 V198 C246 204 240 208 232 208 H94 C88 208 84 204 84 198 Z" fill="#2A2D2B"/>
+    <path d="M94 208 L100 215 H114 L118 208 M130 208 L136 215 H150 L154 208 M166 208 L172 215 H186 L190 208 M202 208 L208 215 H224 L228 208" fill="#2A2D2B"/>
+    <path d="M196 138 C218 144 238 154 242 182 H200 Z" fill="var(--trim)" opacity="0.55"/>
+    <g stroke="var(--trim)" stroke-width="3">
+    <line x1="146" y1="96" x2="162" y2="92"/>
+    <line x1="152" y1="112" x2="168" y2="108"/>
+    <line x1="160" y1="128" x2="176" y2="124"/>
+    </g>
+    <path d="M88 72 C76 64 76 88 88 86" fill="none" stroke="var(--trim)" stroke-width="3"/>
+    </g>
+  </symbol>
+  <symbol id="shoe" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M92 112 H152 L162 126 L224 148 C240 154 246 168 242 182 H88 Z" fill="var(--primary)"/>
+    <path d="M92 112 H152 V130 H92 Z" fill="var(--light)"/>
+    <path d="M84 182 H246 V198 C246 204 240 208 232 208 H94 C88 208 84 204 84 198 Z" fill="#2A2D2B"/>
+    <path d="M94 208 L100 215 H114 L118 208 M130 208 L136 215 H150 L154 208 M166 208 L172 215 H186 L190 208 M202 208 L208 215 H224 L228 208" fill="#2A2D2B"/>
+    <path d="M196 138 C218 144 238 154 242 182 H200 Z" fill="var(--trim)" opacity="0.55"/>
+    <g stroke="var(--trim)" stroke-width="3">
+    <line x1="146" y1="140" x2="162" y2="136"/>
+    <line x1="152" y1="156" x2="168" y2="152"/>
+    <line x1="160" y1="172" x2="176" y2="168"/>
+    </g>
+    <path d="M88 116 C76 108 76 132 88 130" fill="none" stroke="var(--trim)" stroke-width="3"/>
+    </g>
+  </symbol>
+  <symbol id="sock" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M132 52 H178 V138 C178 152 192 162 214 170 C228 175 234 192 222 204 C210 216 182 212 154 202 C136 196 128 182 128 164 Z" fill="var(--primary)"/>
+    <rect x="132" y="52" width="46" height="18" fill="var(--trim)"/>
+    <rect x="132" y="76" width="46" height="8" fill="var(--light)"/>
+    <path d="M130 166 C144 166 156 178 152 198 C136 194 128 182 130 166 Z" fill="var(--trim)" opacity="0.7"/>
+    <path d="M204 167 C222 172 232 186 222 204 C214 208 206 208 198 206 C198 190 198 178 204 167 Z" fill="var(--light)"/>
+    </g>
+  </symbol>
+  <symbol id="pack" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M134 52 C134 34 186 34 186 52" fill="none" stroke="#1C2420" stroke-width="4.5"/>
+    <rect x="96" y="54" width="128" height="162" rx="24" fill="var(--primary)"/>
+    <path d="M96 76 C96 58 110 50 128 50 H192 C210 50 224 58 224 76 V98 H96 Z" fill="var(--light)"/>
+    <rect x="114" y="128" width="92" height="66" rx="12" fill="var(--light)" opacity="0.45"/>
+    <rect x="122" y="88" width="12" height="32" rx="3" fill="var(--trim)"/>
+    <rect x="186" y="88" width="12" height="32" rx="3" fill="var(--trim)"/>
+    <line x1="114" y1="148" x2="206" y2="148" stroke="var(--trim)" stroke-width="2.8"/>
+    <rect x="84" y="138" width="12" height="52" rx="6" fill="var(--trim)" opacity="0.8"/>
+    <rect x="224" y="138" width="12" height="52" rx="6" fill="var(--trim)" opacity="0.8"/>
+    </g>
+  </symbol>
+  <symbol id="duffel" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="64" y="106" width="192" height="92" rx="28" fill="var(--primary)"/>
+    <path d="M114 106 C114 68 206 68 206 106" fill="none" stroke="#1C2420" stroke-width="6"/>
+    <path d="M114 106 C114 68 206 68 206 106" fill="none" stroke="var(--trim)" stroke-width="2.5"/>
+    <rect x="116" y="106" width="16" height="92" fill="var(--light)" opacity="0.7"/>
+    <rect x="188" y="106" width="16" height="92" fill="var(--light)" opacity="0.7"/>
+    <line x1="88" y1="138" x2="232" y2="138" stroke="var(--trim)" stroke-width="3"/>
+    </g>
+  </symbol>
+  <symbol id="cup" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M206 106 H226 C242 106 246 124 246 144 C246 164 240 178 224 178 H206" fill="none" stroke="var(--trim)" stroke-width="9"/>
+    <path d="M206 106 H226 C242 106 246 124 246 144 C246 164 240 178 224 178 H206" fill="none" stroke="#1C2420" stroke-width="2.2"/>
+    <rect x="104" y="84" width="102" height="122" rx="12" fill="var(--primary)"/>
+    <rect x="104" y="84" width="102" height="14" rx="5" fill="var(--light)"/>
+    <rect x="104" y="176" width="102" height="12" fill="var(--trim)" opacity="0.65"/>
+    <path d="M136 66 C132 54 144 48 140 36 M162 68 C158 54 170 48 166 34 M184 66 C180 56 190 50 186 40" fill="none" stroke="var(--light)" stroke-width="2.5"/>
+    </g>
+  </symbol>
+  <symbol id="stove" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M114 96 L94 74 H226 L206 96" fill="none" stroke="#1C2420" stroke-width="4"/>
+    <rect x="118" y="96" width="84" height="24" rx="6" fill="var(--light)"/>
+    <path d="M148 120 H172 V146 H148 Z" fill="var(--trim)"/>
+    <path d="M98 156 C98 144 126 138 160 138 C194 138 222 144 222 156 V206 C222 214 194 218 160 218 C126 218 98 214 98 206 Z" fill="var(--primary)"/>
+    <path d="M140 68 C144 50 156 46 160 32 C164 46 176 50 180 68 C170 62 150 62 140 68 Z" fill="var(--trim)"/>
+    </g>
+  </symbol>
+  <symbol id="pot" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M104 114 C104 60 216 60 216 114" fill="none" stroke="#1C2420" stroke-width="4.5"/>
+    <path d="M214 148 L248 118 L244 106 L206 132 Z" fill="var(--light)"/>
+    <path d="M102 126 H218 L228 196 C228 208 218 214 204 214 H116 C102 214 92 208 92 196 Z" fill="var(--primary)"/>
+    <ellipse cx="160" cy="126" rx="58" ry="12" fill="var(--light)"/>
+    <circle cx="160" cy="112" r="9" fill="var(--trim)"/>
+    <rect x="96" y="176" width="128" height="12" fill="var(--trim)" opacity="0.45" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="knife" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M72 162 L166 118 L244 74 C248 92 232 118 194 134 L172 142 Z" fill="#D9DFE2"/>
+    <path d="M68 158 L166 114 C178 110 186 122 180 134 L88 186 C74 192 58 174 68 158 Z" fill="var(--primary)"/>
+    <circle cx="152" cy="134" r="5" fill="var(--trim)"/>
+    <circle cx="100" cy="162" r="4" fill="var(--trim)"/>
+    <line x1="176" y1="118" x2="232" y2="88" stroke="#FFFFFF" stroke-width="2" opacity="0.7"/>
+    </g>
+  </symbol>
+  <symbol id="compass" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="82" y="72" width="156" height="122" rx="14" fill="var(--light)" opacity="0.35"/>
+    <circle cx="160" cy="133" r="48" fill="var(--primary)"/>
+    <circle cx="160" cy="133" r="38" fill="#F8F5EE"/>
+    <polygon points="160,102 168,133 160,141 152,133" fill="var(--trim)"/>
+    <polygon points="160,164 168,133 160,125 152,133" fill="#2A333A"/>
+    <circle cx="160" cy="133" r="4" fill="#1C2420"/>
+    </g>
+  </symbol>
+  <symbol id="lantern" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M126 78 C126 42 194 42 194 78" fill="none" stroke="#1C2420" stroke-width="3.5"/>
+    <polygon points="118,86 202,86 192,68 128,68" fill="var(--primary)"/>
+    <rect x="118" y="86" width="84" height="92" rx="6" fill="#FDF3CF"/>
+    <ellipse cx="160" cy="132" rx="22" ry="30" fill="var(--trim)" opacity="0.55" stroke="none"/>
+    <circle cx="160" cy="132" r="11" fill="#FFF8DC" stroke="none"/>
+    <line x1="138" y1="86" x2="138" y2="178" stroke="#1C2420" stroke-width="2"/>
+    <line x1="182" y1="86" x2="182" y2="178" stroke="#1C2420" stroke-width="2"/>
+    <rect x="110" y="178" width="100" height="30" rx="8" fill="var(--primary)"/>
+    <circle cx="160" cy="193" r="6" fill="var(--trim)"/>
+    </g>
+  </symbol>
+  <symbol id="mug" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M120 74 H196 L206 184 C206 202 188 212 158 212 C128 212 110 202 110 184 Z" fill="var(--primary)"/>
+    <path d="M196 96 H216 C230 96 234 114 234 134 C234 152 228 164 212 164 H202" fill="none" stroke="var(--primary)" stroke-width="10"/>
+    <path d="M196 96 H216 C230 96 234 114 234 134 C234 152 228 164 212 164 H202" fill="none" stroke="#1C2420" stroke-width="2.2"/>
+    <ellipse cx="158" cy="74" rx="38" ry="9" fill="var(--light)"/>
+    <path d="M114 154 H202 V176 H112 Z" fill="var(--trim)" opacity="0.5" stroke="none"/>
+    </g>
+  </symbol>
+  <symbol id="blanket" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="78" y="84" width="164" height="44" rx="12" fill="var(--light)"/>
+    <rect x="78" y="122" width="164" height="44" rx="12" fill="var(--primary)"/>
+    <rect x="78" y="160" width="164" height="42" rx="12" fill="var(--light)"/>
+    <rect x="96" y="122" width="128" height="44" fill="var(--trim)" opacity="0.45" stroke="none"/>
+    <g stroke="var(--trim)" stroke-width="3">
+    <line x1="94" y1="106" x2="226" y2="106"/>
+    <line x1="94" y1="181" x2="226" y2="181"/>
+    </g>
+    <g stroke="#1C2420" stroke-width="2">
+    <line x1="242" y1="94" x2="256" y2="94"/>
+    <line x1="242" y1="106" x2="258" y2="106"/>
+    <line x1="242" y1="118" x2="255" y2="118"/>
+    <line x1="242" y1="136" x2="256" y2="136"/>
+    <line x1="242" y1="148" x2="258" y2="148"/>
+    <line x1="242" y1="176" x2="256" y2="176"/>
+    <line x1="242" y1="188" x2="258" y2="188"/>
+    </g>
+    </g>
+  </symbol>
+  <symbol id="headlamp" viewBox="0 0 320 260">
+    <g stroke="#1C2420" stroke-width="2.2">
+      <ellipse cx="160" cy="122" rx="110" ry="55" fill="var(--light)"/>
+      <ellipse cx="160" cy="114" rx="94" ry="34" fill="var(--surface-alt)"/>
+      <path d="M50 122 Q160 221 270 122 V156 Q160 256 50 156 Z" fill="var(--primary)"/>
+      <rect x="100" y="124" width="120" height="82" rx="20" fill="var(--light)"/>
+      <circle cx="160" cy="165" r="35" fill="var(--trim)"/>
+      <circle cx="160" cy="165" r="30" fill="#fdf3cf"/>
+      <circle cx="160" cy="165" r="15" fill="#fff" stroke="none"/>
+    </g>
+  </symbol>
+</svg>
