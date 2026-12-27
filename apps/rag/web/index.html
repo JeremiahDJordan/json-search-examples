@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Folio · Cassandra JSON search</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 8 16 2l13 6-13 6Z" fill="var(--accent)"/>
+        <path d="m3 13 13 6 13-6M3 20l13 6 13-6" stroke="currentColor" stroke-width="3.5" fill="none"/>
+      </svg>
+      Folio
+    </div>
+    <span class="subtitle">Cassandra JSON search</span>
+    <button id="add" class="outline"><span aria-hidden="true">+</span> Add document</button>
+  </header>
+  <main>
+    <section class="intro">
+      <div>
+        <div class="eyebrow">Document search</div>
+        <h1>Ask the library<span>.</span></h1>
+        <p>Ask a question and follow the citations back to the text.</p>
+      </div>
+      <svg class="book" viewBox="0 0 244 148" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+        <path d="M7 94l87 43 140-57-93-41Z" fill="var(--lilac)" stroke="none"/>
+        <path d="M18 72v19l90 38 113-48V63" fill="var(--paper)"/>
+        <path d="m18 75 90 38 113-48M18 80l90 38 113-48M18 85l90 38 113-48M108 112v16"/>
+        <path d="m18 71 112-47 91 39-113 48Z" fill="var(--tint)"/>
+        <path d="M18 71q49-16 90 40 61-46 113-48l-31-27q-42-10-82 75Q81 27 33 34Z" fill="var(--paper)"/>
+        <path d="M18 71q42-25 90 40Q76 49 30 49M108 111q43-68 99-62M108 111q46-59 105-56"/>
+        <path d="M108 111Q87 42 44 23l23-12q39 23 41 100Z" fill="var(--lilac)"/>
+        <path d="m144 21 3-13m7 18 13-14m-5 21 17-7" stroke="var(--accent)" stroke-linecap="round" stroke-width="3"/>
+        <path d="m161 90 22-10 0 29-11-3-11 12Z" fill="var(--accent)"/>
+      </svg>
+    </section>
+    <form id="ask">
+      <label for="question" class="sr">Your question</label>
+      <textarea id="question" name="question" rows="2" placeholder="What would you like to know?" required maxlength="300"></textarea>
+      <div class="controls">
+        <label>Collection<select name="collection" id="collection" required></select></label>
+        <label>Section<select name="section" id="section"></select></label>
+        <label>Kind<select name="kind" id="kind"></select></label>
+        <button class="primary" id="submit" disabled>Ask <span aria-hidden="true">↗</span></button>
+      </div>
+    </form>
+    <p id="status" role="status">Connecting to the library…</p>
+    <section id="examples" hidden>
+      <h2 class="eyebrow">Try a question</h2>
+      <div class="cards">
+        <button>How do I list snapshots?</button>
+        <button>Why does Cassandra use tombstones?</button>
+        <button>What is read repair?</button>
+      </div>
+    </section>
+    <section id="results" hidden>
+      <div>
+        <h2>Answer</h2>
+        <div id="answer"></div>
+        <h2 id="sources" hidden>Passages</h2>
+        <div id="passages"></div>
+      </div>
+      <aside>
+        <details open>
+          <summary>What happened</summary>
+          <p>Each statement shows its bound value. Times include the round trip to Cassandra.</p>
+          <div id="steps"></div>
+        </details>
+      </aside>
+    </section>
+    <footer>JSON search preview · Names and options may change before release.</footer>
+  </main>
+  <dialog id="dialog" aria-labelledby="upload-title">
+    <form id="upload">
+      <button type="button" id="close" aria-label="Close">×</button>
+      <h2 id="upload-title">Add a document</h2>
+      <p>Start a collection or use an existing name. A matching file name replaces the old document. Everyone using this demo can read it.</p>
+      <label>Collection<input name="collection" required maxlength="60" placeholder="My collection" list="existing"></label>
+      <datalist id="existing"></datalist>
+      <label>Section<input name="section" required maxlength="60" value="Notes"></label>
+      <label>Open a Markdown or text file<input id="file" type="file" accept=".txt,.md"></label>
+      <label>File name<input name="filename" id="filename" required pattern="[^\/\\]{1,100}\.(txt|md)" title="Use a .txt or .md file name without a folder." value="notes.md" maxlength="103"></label>
+      <label>Text<textarea id="body" name="text" required rows="5" maxlength="60000" placeholder="Paste or edit the document here…"></textarea></label>
+      <p id="notice" role="status">Up to 60,000 characters per document.</p>
+      <button class="primary">Add to library</button>
+    </form>
+  </dialog>
+</body>
+</html>
