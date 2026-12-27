@@ -1,0 +1,21 @@
+# UBI 9.8 multi-architecture manifests
+FROM registry.access.redhat.com/ubi9/ubi@sha256:87f66688da4e206d5a1877088626c542288a5ccd97898cf363b588d57817e6be AS builder
+LABEL project=json-search-examples
+RUN dnf -y --installroot /rootfs --releasever=9 --disablerepo='*' --enablerepo='ubi-9-*' \
+        --setopt=install_weak_deps=0 --nodocs install java-21-openjdk-headless \
+        coreutils-single findutils gawk grep sed procps-ng util-linux-core && \
+    dnf --installroot /rootfs clean all && rm -rf /rootfs/var/{cache,log}/*
+FROM registry.access.redhat.com/ubi9/ubi-micro@sha256:d3499a0896e2d6a1642f922615831bc5c2fd513bbb34f3446cabba530d9d54a2
+LABEL project=json-search-examples
+COPY --from=builder /rootfs /
+ENV CASSANDRA_HOME=/opt/cassandra CASSANDRA_CONF=/tmp/conf \
+    CASSANDRA_LOG_DIR=/var/lib/cassandra/logs HOME=/tmp
+COPY dist/server/ /opt/cassandra/
+COPY --from=builder /usr/bin/getopt /usr/bin/getopt
+COPY cluster/start-node.sh /usr/local/bin/
+RUN sed -i 's|^cassandra_storagedir=.*|cassandra_storagedir=/var/lib/cassandra|' /opt/cassandra/bin/cassandra.in.sh && \
+    mkdir -p /var/lib/cassandra/logs && chown -R 1001:1001 /var/lib/cassandra
+WORKDIR /var/lib/cassandra
+USER 1001:1001
+HEALTHCHECK --interval=10s --timeout=5s --start-period=90s CMD ["bash", "-c", "exec 3<>/dev/tcp/$NODE_IP/9042"]
+ENTRYPOINT ["/usr/local/bin/start-node.sh"]
