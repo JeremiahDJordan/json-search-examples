@@ -1,11 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+if [[ $0 == */* ]]; then cd "${0%/*}"; fi
+# shellcheck source=cluster/checks.bash
+source cluster/checks.bash
 
 project=json-search-examples
 image=localhost/$project
 engine=${ENGINE:-podman}
-if [[ -z ${ENGINE:-} ]] && ! command -v podman >/dev/null; then engine=docker; fi
+if [[ -z ${ENGINE:-} ]] && ! command -v podman >/dev/null && command -v docker >/dev/null; then engine=docker; fi
+case $engine in
+    podman|docker) ;;
+    *) echo 'Set ENGINE to podman or docker' >&2; exit 1 ;;
+esac
+
+has_server() {
+    local jars=("$1"/build/*.jar)
+    [[ -f ${jars[0]} ]]
+}
+
+requirements=("$engine")
+case ${1:-} in
+    build|test|doctor)
+        requirements+=(df awk)
+        if [[ -f dist/server/.commit || ${REBUILD_SERVER:-0} == 1 ]] ||
+           ! has_server dist/server || [[ $1 == doctor ]]; then
+            requirements+=(git mkdir mktemp rm mv)
+        fi
+        if [[ $1 != build ]]; then requirements+=(curl grep sleep); fi
+        if [[ $1 == doctor ]]; then requirements+=(cp); fi ;;
+    up) requirements+=(df awk sleep) ;;
+esac
+check_tools "${1:-}" "${requirements[@]}"
 network_options=()
 if [[ $engine == podman ]]; then
     network_options=(--disable-dns)
@@ -24,6 +49,11 @@ runtime=(--label "project=$project" --network "$project" --read-only --tmpfs "/t
 
 die() { echo "$*" >&2; exit 1; }
 
+case ${1:-} in
+    up|test|doctor)
+        [[ $heap =~ ^[1-9][0-9]{3}$ && $heap -ge 1024 && $heap -le 2048 ]] || die 'Set HEAP_MB between 1024 and 2048' ;;
+esac
+
 # Return false for a missing resource and stop before changing anyone else's.
 owned() {
     local type=$1 name=$2 label path=.Labels
@@ -35,20 +65,66 @@ owned() {
 build_image() {
     local name=$1
     shift
-    owned image "$image/$name" || :
     local options=()
+    if [[ $name != source ]]; then
+        owned image "$image/$name" || :
+        options+=(-t "$image/$name")
+    fi
     if [[ $engine == podman ]]; then
-        options=(--format docker --layer-label "project=$project" --cpu-period 100000 --cpu-quota 400000)
+        options+=(--format docker --layer-label "project=$project" --cpu-period 100000 --cpu-quota 400000)
         if [[ $name == rag || $name == store ]]; then
             options+=(--ignorefile cluster/Containerfile.python.dockerignore)
         fi
     fi
-    "$engine" build "${options[@]}" --label "project=$project" -t "$image/$name" "$@"
+    "$engine" build "${options[@]}" --label "project=$project" "$@" ||
+        die "Could not build $name. For download errors, check access to the registry or repository named above"
 }
 
+server() (
+    local repo=${SERVER_REPO:-https://github.com/JeremiahDJordan/cassandra.git}
+    local ref=${SERVER_BRANCH:-json-search} commit stage
+    local options=()
+    if [[ -e .git ]] && command -v git >/dev/null; then cluster/check-dist.sh; fi
+    if [[ ${REBUILD_SERVER:-0} == 1 ]]; then
+        options+=(--no-cache)
+    elif [[ ! -f dist/server/.commit ]] && has_server dist/server; then
+        echo 'Using the imported server in dist/server'
+        return
+    fi
+
+    export GIT_TERMINAL_PROMPT=0
+    if [[ $ref =~ ^[0-9a-f]{40}$ ]]; then
+        commit=$ref
+    else
+        commit=$(git ls-remote --exit-code --heads "$repo" "refs/heads/$ref") ||
+            die "Cannot find $ref. Check SERVER_REPO, SERVER_BRANCH and network access"
+        commit=${commit%%[[:space:]]*}
+    fi
+    echo "Server commit $commit"
+    if [[ ${REBUILD_SERVER:-0} != 1 && -f dist/server/.commit && $(<dist/server/.commit) == "$commit" ]] &&
+       has_server dist/server; then
+        echo 'Already built'
+        return
+    fi
+    if [[ -d $repo ]]; then repo=$(cd "$repo" && pwd -P); fi
+    mkdir -p dist
+    stage=$(mktemp -d "$PWD/dist/build.XXXXXXXX")
+    trap 'rm -rf "$stage"' EXIT
+    git init -q "$stage/src"
+    git -C "$stage/src" fetch --depth=1 --no-tags "$repo" "$commit" ||
+        die "Cannot fetch $commit. Check the repository and network access"
+    git -C "$stage/src" checkout --detach -q FETCH_HEAD
+    build_image source "${options[@]}" -f cluster/Containerfile.source \
+        --output "type=local,dest=$stage/server" "$stage/src"
+    has_server "$stage/server" || die 'Server build produced no jar'
+    echo "$commit" > "$stage/server/.commit"
+    rm -rf dist/server
+    mv "$stage/server" dist/server
+)
+
 build() {
-    cluster/check-dist.sh
-    compgen -G 'dist/server/build/*.jar' >/dev/null || die 'Run cluster/import-server.sh <built-server-directory> first'
+    check_space build 4096 8192
+    server
     build_image cassandra -f cluster/Containerfile.cassandra .
     build_image tools --target tools -f cluster/Containerfile.python cluster
     if [[ $1 == all ]]; then
@@ -81,8 +157,7 @@ wait_ready() {
 }
 
 preflight() {
-    local name port tag needed=0 used=' ' available
-    [[ $heap =~ ^[1-9][0-9]{3}$ && $heap -ge 1024 && $heap -le 2048 ]] || die 'Set HEAP_MB between 1024 and 2048'
+    local name port tag needed=0 used=' '
     for name in "$@"; do
         port=${ports[$name]}
         [[ $port =~ ^[1-9][0-9]{0,4}$ && $port -le 65535 ]] || die "Invalid port for $name"
@@ -101,14 +176,12 @@ preflight() {
             needed=$((needed + 1536))
         fi
         owned image "$image/$tag" || die "Missing $tag image. Run ./examples build first"
-        if command -v ss >/dev/null && [[ -n $(ss -H -lnt "sport = :$port") ]]; then
+        if { command -v ss >/dev/null && [[ -n $(ss -H -lnt "sport = :$port") ]]; } ||
+           { command -v lsof >/dev/null && lsof -nPiTCP:"$port" -sTCP:LISTEN >/dev/null; }; then
             die "Port $port is in use. Choose another port for $name"
         fi
     done
-    if [[ -r /proc/meminfo ]]; then
-        available=$(awk '/MemAvailable/ {print int($2/1024)}' /proc/meminfo)
-        (( available >= needed )) || die "Short of memory. Need about $needed MiB free, have $available MiB"
-    fi
+    check_space up "$needed" 1024
 }
 
 start() {
@@ -128,7 +201,7 @@ start() {
             options=(-e "CASSANDRA_CONTACT_POINTS=$prefix.11:9042,$prefix.12:9042,$prefix.13:9042"
                      -e CASSANDRA_LOCAL_DC=dc1 -e "CASSANDRA_KEYSPACE=${name}_demo" -e REPLICATION_FACTOR=3)
             if [[ $name == rag ]]; then
-                options+=(--env OPENAI_BASE_URL --env OPENAI_MODEL --env OPENAI_API_KEY --env QUOTES_ONLY)
+                options+=(--env OPENAI_BASE_URL --env OPENAI_MODEL --env OPENAI_API_KEY --env QUOTES_ONLY --env PROMPT_BYTES)
             fi
         fi
         "$engine" run -d --name "$container" "${runtime[@]}" "${options[@]}" \
@@ -208,12 +281,9 @@ smoke() {
     search
 }
 
-usage='Usage: ./examples {build [cluster]|up [cluster]|down|status|logs NAME|cql [cqlsh options]|nodetool NODE ...|clean|test}'
-case $engine in
-    podman|docker) command -v "$engine" >/dev/null || die "Install $engine or set ENGINE to the other container engine" ;;
-    *) die 'Set ENGINE to podman or docker' ;;
-esac
+usage='Usage: ./examples {doctor|build [cluster]|up [cluster]|down|status|logs NAME|cql [cqlsh options]|nodetool NODE ...|clean|test}'
 case ${1:-} in
+    doctor) check_space doctor "$((3 * (heap + 1280) + 3072))" 8192 ;;
     build|up)
         [[ $# == 1 || ( $# == 2 && $2 == cluster ) ]] || die "$usage"
         "$1" "${2:-all}" ;;

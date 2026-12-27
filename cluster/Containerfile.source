@@ -1,0 +1,22 @@
+FROM registry.access.redhat.com/ubi9/ubi:9.8@sha256:87f66688da4e206d5a1877088626c542288a5ccd97898cf363b588d57817e6be AS builder
+LABEL project=json-search-examples
+RUN dnf -y --disablerepo='*' --enablerepo=ubi-9-baseos-rpms,ubi-9-appstream-rpms \
+    --setopt=install_weak_deps=0 --nodocs install java-11-openjdk-devel git-core tar gzip && dnf clean all
+RUN curl -fsSL --retry 3 https://archive.apache.org/dist/ant/binaries/apache-ant-1.10.17-bin.tar.gz -o ant.tar.gz && \
+    echo 'a96ca6455ec9af5e702df7d1ed5a2ec1cfb381eac3e9a767ecb6be1706e826941045e8fd7ca663ba101bc47bfa18351f540dd27e9e7af57908ac78e65268eee7  ant.tar.gz' | sha512sum -c - && \
+    tar -xzf ant.tar.gz -C /opt && rm ant.tar.gz
+WORKDIR /src
+COPY . .
+ENV JAVA_HOME=/usr/lib/jvm/java-11-openjdk JAVA_TOOL_OPTIONS="-XX:ActiveProcessorCount=4"
+RUN --mount=type=cache,id=json-search-examples-maven,target=/root/.m2 \
+    /opt/apache-ant-1.10.17/bin/ant \
+        -Dartifact.remoteRepository.datastax=https://repo.maven.apache.org/maven2 \
+        -Dartifact.remoteRepository.central=https://repo.maven.apache.org/maven2 \
+        -Dresolver-ant-tasks.url=https://repo.maven.apache.org/maven2/org/apache/maven/resolver/maven-resolver-ant-tasks jar
+
+# Export only the server files to the host.
+FROM scratch AS files
+COPY --from=builder /src/bin /bin
+COPY --from=builder /src/lib /lib
+COPY --from=builder /src/conf /conf
+COPY --from=builder /src/build/*.jar /build/

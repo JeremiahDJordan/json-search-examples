@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")/.."
+cd "${0%/*}/.."
+# shellcheck source=cluster/checks.bash
+source cluster/checks.bash
+check_tools check git
 
 # Check both the ignore rule and the index. A forced add bypasses .gitignore.
 git check-ignore -q --no-index dist/ || { echo 'dist/ must be ignored' >&2; exit 1; }

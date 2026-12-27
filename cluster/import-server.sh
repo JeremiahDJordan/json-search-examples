@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# shellcheck source=cluster/checks.bash
+source "${0%/*}/checks.bash"
+check_tools import git mkdir mktemp cp rm mv
 if [[ $# != 1 || ! -d $1 ]]; then
     echo "Usage: $0 <built-server-directory>" >&2
     exit 1
 fi
 src=$(cd "$1" && pwd -P)
-cd "$(dirname "$0")/.."
+cd "${0%/*}/.."
 cluster/check-dist.sh
 for file in bin/cassandra bin/cassandra.in.sh bin/nodetool conf/cassandra_latest.yaml lib; do
     [[ -e $src/$file ]] || { echo "Missing $file in the server build" >&2; exit 1; }
