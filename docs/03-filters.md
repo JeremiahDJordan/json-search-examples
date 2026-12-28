@@ -90,23 +90,9 @@ You cannot negate `$match` or `$fuzzy`. Use an explicit `$and` when repeating a 
 
 ## Arrays and objects
 
-Scalar equality can match a direct array element. Null, object and array equality compare the whole value, including array order and **object member order**. Ranges never search array elements.
+Scalar equality also checks direct array elements. Ranges do not. Array and object equality compare the whole value, including array order and **object member order**.
 
-Book 4 stores `[null,"ink"]` in `notes`. Equality with null misses it. `$in` also checks direct scalar elements, including null. So `$ne: null` includes book 4 and `$nin: [null]` excludes it.
-
-<!-- example nulls -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"notes":{"$in":[null]}}}');
-```
-
-```text
-id
-4
-```
-
-<!-- end -->
+`{"notes":null}` and `{"notes":{"$in":[null]}}` match an explicit null or a direct null element, as in book 4’s `[null,"ink"]`. Both `$ne: null` and `$nin: [null]` match all other rows, including those without `notes`.
 
 <!-- example exactnull -->
 
@@ -115,7 +101,8 @@ SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"notes":null}}');
 ```
 
 ```text
-No rows
+id
+4
 ```
 
 <!-- end -->

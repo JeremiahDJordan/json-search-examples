@@ -35,7 +35,7 @@ WITH OPTIONS = {
 
 <!-- end -->
 
-For ordinary filters and path sorts you can omit the entire options clause. For vector searches also create the [vector index](06-vectors.md).
+You can filter and sort on any ordinary document path without an options clause. For vector searches also create the [vector index](06-vectors.md).
 
 ## Choose options
 
@@ -49,8 +49,6 @@ Use comma-separated paths such as `edition.year`. Spaces around entries are trim
 | `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths. Adds a second field per path unless the index analyzer is already `standard`. |
 | `pattern_paths` · `title` | None | For leading wildcards in `$like`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
 | `vector_column` · `embedding` | The only regular float vector | Choose a column if several exist. The separate SAI stores and searches the vectors. |
-| `sort_paths` · `published` | None | Cassandra validates this list at creation. It adds no entries and you can sort on undeclared paths. |
-| `analysis_version` · `1` | 1 | Cassandra records the analysis rules automatically. Leave this unset. |
 | `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
 
 There is no `ALTER INDEX`. To keep searches running, build a second index on the same column with a different name and options. [Wait for the build](09-reference.md#permissions-and-index-builds) on every node, switch the index name in application queries, then drop the old index. Both consume space and receive writes until then. `IF NOT EXISTS` leaves existing options unchanged.

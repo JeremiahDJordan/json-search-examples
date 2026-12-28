@@ -29,10 +29,11 @@ The drivers need the addresses Cassandra advertises inside the container network
 ```sh
 export CASSANDRA_CONTACT_POINTS=10.203.41.11:9042,10.203.41.12:9042,10.203.41.13:9042
 export CASSANDRA_LOCAL_DC=dc1 REPLICATION_FACTOR=3
+export MAVEN_OPTS="${MAVEN_OPTS:-} -Duser.home=$HOME"
 podman unshare --rootless-netns .venv/bin/python test.py
 ```
 
-That last command runs the entire suite in rootless Podman's network namespace. From a development environment already on the `json-search-examples` network, run `python3 test.py` directly. To run only the loader without installing dependencies on the host, use the same exports with the tools image. Replace `podman` with `docker` for Docker.
+The last command runs the entire suite in rootless Podman's network namespace. The Maven setting keeps its cache in your home directory even when Java sees the user as root. From a development environment already on the `json-search-examples` network, run `python3 test.py` directly. To run only the loader without installing dependencies on the host, use the same exports with the tools image. Replace `podman` with `docker` for Docker.
 
 ```sh
 podman run --rm --network json-search-examples --read-only \
