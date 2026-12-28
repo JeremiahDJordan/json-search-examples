@@ -14,7 +14,7 @@ shots = ROOT / 'shots'
 shots.mkdir(exist_ok=True)
 chrome = chromium()
 files = sorted(SITE.glob('*.html'))
-screenshots = {'setup': 2, 'folio': 1, 'shop': 3}
+screenshots = {'setup': 6, 'folio': 1, 'shop': 3}
 if {file.name for file in files} != {url(page) for page in PAGES}:
     raise SystemExit('Missing pages. Run python3 build.py before checking the site.')
 

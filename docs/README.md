@@ -1,6 +1,6 @@
 # JSON search guide
 
-Start with the [quickstart](01-start.md). The site includes nine chapters, diagrams, [runnable examples](examples/README.md) and instructions for the example apps. The build reads the [setup](../README.md), [Folio](../apps/rag/README.md) and [shop](../apps/store/README.md) READMEs and their screenshots directly from the checkout. Edit those files to update the app pages.
+Start with the [quickstart](01-start.md). The site includes nine chapters, diagrams, [runnable examples](examples/README.md) and instructions for the example apps. The build reads the [setup](../README.md), [Folio](../apps/rag/README.md) and [shop](../apps/store/README.md) READMEs and their screenshots directly from the checkout. Edit those files to update the app pages. After a change to an app's pages, run `python3 capture.py` with both apps running to retake the screenshots of the quick start with their arrows. It changes the stock of one product and puts it back.
 
 From this directory, run `python3 build.py` and open `site/index.html` directly. Only Markdown is needed to build. The guide, screenshots and example download work offline. Links to source files open GitHub. Links to the apps require them to be running locally.
 

@@ -38,10 +38,56 @@ The first command checks for missing tools and shows install commands for your p
 
 The first build downloads the models and prepares the shop embeddings. On startup the script waits for each node to accept CQL before it starts the next. The apps create their tables and indexes and load the examples on first use. Wait for the script to print the addresses, then open [document chat](http://127.0.0.1:31451/) or [the shop](http://127.0.0.1:31452/).
 
-* In Folio, ask **How does compaction work?** Open a citation, then expand **What happened** to see the CQL and JSON.
-* In the shop, search for [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas). Open **How made** to see the queries. [Inventory Admin](http://127.0.0.1:31452/admin?sku=TT-OWR-10000) lets anyone who can reach the shop save a new price or stock count. The shop checks the change with a search.
+### Try Folio
 
-When you finish, run `./examples down` to stop the apps and cluster. Run `./examples up` to resume with your data. See [Commands](#commands) to remove the data as well.
+1. In [Folio](http://127.0.0.1:31451/), type **How does compaction work?** and click **Ask**. The wording of the answer can differ from the picture.
+2. Click the number after a sentence. It is a citation.
+3. Read the passage it opens. Words that match your question are marked.
+4. Under **What happened**, open a search such as **Words**.
+5. The first box is the CQL statement.
+6. The second box is the JSON bound to its `?`.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/rag/images/quickstart-dark.webp">
+  <img src="apps/rag/images/quickstart-light.webp" alt="Folio with six numbered arrows. They point at the question, a citation in the answer, the cited passage, the search named Words, its CQL and its bound JSON.">
+</picture>
+
+### Try the shop
+
+1. In the shop, search for [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas).
+2. Open **How made** to see the queries behind the page.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/store/images/quickstart-search-dark.webp">
+  <img src="apps/store/images/quickstart-search-light.webp" alt="The shop shows parkas. Numbered arrows point at the search box and the How made button.">
+</picture>
+
+The panel lists every statement in the order it ran.
+
+1. Scroll to **top**, the search that found the products. The **count** entries fill the filters on the left.
+2. Read its CQL, followed by the values bound to it. The first one is the JSON.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/store/images/quickstart-queries-dark.webp">
+  <img src="apps/store/images/quickstart-queries-light.webp" alt="The How made panel. Numbered arrows point at the entry named top and at its CQL and JSON.">
+</picture>
+
+[Inventory Admin](http://127.0.0.1:31452/admin?sku=TT-OWR-10000) lets anyone who can reach the shop save a new price or stock count.
+
+1. Change the price or the stock count.
+2. Click **Save to Cassandra**.
+3. The shop searches for the new values and says whether it found them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="apps/store/images/quickstart-admin-dark.webp">
+  <img src="apps/store/images/quickstart-admin-light.webp" alt="Inventory Admin after a change. Numbered arrows point at the price and stock fields, the save button and the message that the search matched.">
+</picture>
+
+### Stop or resume
+
+Run `./examples down` to stop the apps and cluster. Run `./examples up` to resume with your data. See [Commands](#commands) to remove the data as well.
+
+### Run only the cluster
 
 To use just Cassandra and the CQL shell, run `./examples build cluster` and `./examples up cluster`. Check the three racks and query the first node with
 
