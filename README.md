@@ -172,3 +172,7 @@ The containers were tested on Linux arm64 with rootless Podman 5.4.2. The first 
 * **Port in use**  Set the affected variable to a free port, for example `export STORE_PORT=31552`.
 * **Low memory**  Stop other workloads, reduce `HEAP_MB` or run just the cluster. Check the memory limit of the container engine's VM if it has one.
 * **Slow startup**  Run `./examples status` and check the logs for the first unhealthy service. The initial document and product imports take longer than a restart.
+
+## License
+
+The code and documentation in this repository are available under the [Apache License 2.0](LICENSE). The bundled Apache Cassandra documentation has its own license and notice files inside the [archive](apps/rag/cassandra-5.0.9.tar.gz). The models that a build downloads keep the licenses of their authors.
