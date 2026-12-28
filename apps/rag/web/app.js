@@ -64,8 +64,13 @@ function showTrace(steps) {
     const item = node('details', '')
     const title = node('summary', label)
     title.append(' ', node('small', count + (count === 1 ? ' passage' : ' passages') + ' · ' + ms + ' ms'))
-    const value = typeof bound === 'string' ? bound : JSON.stringify(bound)
-    item.append(title, node('pre', cql), node('small', 'Bound value'), node('pre', value))
+    item.append(title, node('pre', cql))
+    const [value, vector] = bound
+    const text = typeof value === 'string' ? value : JSON.stringify(value)
+    item.append(node('small', 'Bound value'), node('pre', text))
+    if (vector) {
+      item.append(node('small', 'Embedding (' + vector.length + ' floats)'), node('pre', '[' + vector.join(', ') + ']'))
+    }
     $('steps').append(item)
   }
   if (steps.some(step => step.count)) $('steps').append(node('p', 'Reciprocal rank fusion adds 1 / (60 + rank) per list. Folio keeps up to five hits and checks for neighbours on the top page.'))

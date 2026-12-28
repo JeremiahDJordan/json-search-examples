@@ -67,7 +67,8 @@ def shops():
                 wait_until_ready(second)
                 yield first, second, keyspace
         finally:
-            session.execute(f"DROP KEYSPACE IF EXISTS {keyspace}")
+            # Dropping the catalog can flush its indexes before the schema change completes.
+            session.execute(f"DROP KEYSPACE IF EXISTS {keyspace}", timeout=60)
 
 
 def search(client, **args):
@@ -168,11 +169,21 @@ def test_vectors_and_hybrid_pages(shops):
     detail = first.get("/api/products/TT-PCK-10016?same_category=true").json()
     product = detail["product"]
     assert detail["similar"]
+    similar = detail["trace"][-1]
+    assert "ORDER BY embedding ANN OF ? LIMIT 6 WITH ann_options = {'rerank_k': 60}" in similar["cql"]
+    assert similar["values"][0]["filter"]["category"] == "packs"
+    assert len(similar["values"][1]) == 384
     for item in detail["similar"]:
         assert item["sku"] != product["sku"] and item["category"] == "packs" and item["in_stock"]
         assert round(product["price"] * .5, 2) <= item["price"] <= round(product["price"] * 1.6, 2)
     args = dict(q="something warm for a rainy hike", mode="hybrid", in_stock=True)
     one = search(first, **args)
+    meaning = one["trace"][1]
+    assert "ORDER BY embedding ANN OF ? LIMIT 60 WITH ann_options = {'rerank_k': 120}" in meaning["cql"]
+    assert meaning["values"][0] == {"filter": {"in_stock": True}}
+    assert len(meaning["values"][1]) == 384
+    unfiltered = search(first, q=args["q"], mode="hybrid")
+    assert unfiltered["trace"][1]["values"][0] == {}
     assert "count" not in one["facets"]["category"][0]
     assert any(len(p["sources"]) == 2 for p in one["products"])
     two = search(second, **args, cursor=one["next_cursor"])

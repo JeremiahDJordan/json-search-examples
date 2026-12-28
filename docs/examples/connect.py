@@ -18,7 +18,7 @@ def cluster():
     endpoints = [point.strip().rsplit(':', 1) for point in contacts.split(',')]
     profile = ExecutionProfile(load_balancing_policy=DCAwareRoundRobinPolicy(local_dc=dc),
                                consistency_level=ConsistencyLevel.LOCAL_QUORUM)
-    # Disable Nagle's algorithm so requests over 4 KiB do not stall on delayed ACKs.
+    # Send large bound vectors without waiting for an ACK between driver writes.
     sockopts = [(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]
     try:
         with Cluster([(host, int(port)) for host, port in endpoints], protocol_version=5,

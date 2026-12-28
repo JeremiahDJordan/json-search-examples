@@ -113,7 +113,7 @@ def find(db, sku):
 def detail(request: Request, sku: str, same_category: bool = False):
     db = database(request)
     product, embedding = find(db, sku)
-    hits = db.top(similar(product, embedding, same_category), 6)
+    hits = similar(db, product, embedding, same_category)
     return {"product": product, "similar": hits, "trace": db.trace}
 
 

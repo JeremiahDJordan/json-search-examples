@@ -1,6 +1,5 @@
 """Build the fictional catalog and embed its descriptions without a model service."""
 
-import base64
 import os
 import random
 from pathlib import Path
@@ -204,8 +203,3 @@ class Encoder:
 
     def query(self, text):
         return self.encode([f"Represent this sentence for searching relevant passages: {text}"])[0]
-
-
-def vector(values):
-    raw = np.asarray(values, dtype=">f4").tobytes()
-    return {"$binary": base64.b64encode(raw).decode("ascii")}

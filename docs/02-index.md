@@ -48,7 +48,7 @@ Use comma-separated paths such as `edition.year`. Spaces around entries are trim
 | `query_analyzer` · `english` | The index analyzer | Analyze input at read time. Set the index analyzer explicitly first. Different rules can lose matches. |
 | `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths. Adds a second field per path unless the index analyzer is already `standard`. |
 | `pattern_paths` · `title` | None | For leading wildcards in `$like`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
-| `vector_column` · `embedding` | The only regular float vector | Choose a column if several exist. The separate SAI stores and searches the vectors. |
+| `vector_column` · `embedding` | The only regular float vector | Choose a column for `$vector` if several exist. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
 | `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
 
 There is no `ALTER INDEX`. To keep searches running, build a second index on the same column with a different name and options. [Wait for the build](09-reference.md#permissions-and-index-builds) on every node, switch the index name in application queries, then drop the old index. Both consume space and receive writes until then. `IF NOT EXISTS` leaves existing options unchanged.

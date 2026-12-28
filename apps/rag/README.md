@@ -121,11 +121,15 @@ SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
 }
 ```
 
-3. The encoder turns the full question into 384 numbers. The same prepared statement runs with
-   the same filter and a `$vector` sort. It holds those numbers as 32-bit floats, highest byte first,
-   in base64, about a quarter of the size of a list of decimal numbers and just as exact.
-   The **Meaning** row shows the whole value. Each time in the panel covers execution through reading the rows. It excludes embedding
-   and answer generation.
+3. The encoder turns the question into 384 numbers. Folio binds the same filter as the first
+   value and the list of floats as the second. The **Meaning** row shows both. The times include
+   reading the rows and exclude embedding and answer generation.
+
+```cql
+SELECT id, doc FROM passages WHERE expr(passages_json, ?)
+ORDER BY embedding ANN OF ? LIMIT 20
+```
+
 4. Reciprocal rank fusion adds `1 / (60 + rank)` for each list containing a passage. Rank starts at
    one. The app keeps five hits, then reads the previous and next passage of the top hit by key
    if they are missing. It puts the neighbours

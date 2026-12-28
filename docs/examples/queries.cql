@@ -78,16 +78,20 @@ SELECT id FROM guide.books
 WHERE expr(by_book, '{"filter":{"code":{"$like":"A!_50!%","$escape":"!"}}}');
 
 -- nearest
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+SELECT id FROM guide.books WHERE expr(by_book, '{}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
 
 -- filtered
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"tags":"river"},"sort":{"$vector":[1,0,0]},"candidates":20}') LIMIT 3;
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":"river"}}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'rerank_k': 20};
 
 -- combined
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}}}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
+
+-- jsonvector
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}},"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+WHERE expr(by_book, '{"filter":{"tags":"river"},"sort":{"$vector":[1,0,0]},"candidates":20}') LIMIT 3;
 
 -- binary
 SELECT id FROM guide.books
@@ -258,3 +262,10 @@ SELECT id FROM guide.books WHERE id = 1 AND expr(by_book, '{}');
 
 -- pinned
 SELECT id FROM guide.books WHERE id = 1 AND expr(by_book, '{"sort":{"price":1}}');
+
+-- annlimit
+SELECT id FROM guide.books WHERE expr(by_book, '{}') ORDER BY embedding ANN OF [1,0,0];
+
+-- twoorders
+SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"price":1}}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3;

@@ -1,6 +1,4 @@
-import base64
 import json
-import struct
 from collections import defaultdict
 from connect import cluster
 from search import read
@@ -14,19 +12,13 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
-def binary(vector):
-    floats = struct.pack(f'>{len(vector)}f', *vector)
-    return {'$binary': base64.b64encode(floats).decode('ascii')}
-
-
-def retrieve(session, statement, question, embedding, filters):
-    def query(order):
-        expr = dict(filter=filters, sort=order)
-        bound = statement.bind((json.dumps(expr, allow_nan=False),))
-        return list(read(session, bound))
-
-    words = query({'$search': {'path': ['title', 'summary'], 'query': question}})
-    near = query({'$vector': binary(embedding)})
+def retrieve(session, text, nearest, question, embedding, filters):
+    expr = {'filter': filters} if filters else {}
+    sort = {'$search': {'path': ['title', 'summary'], 'query': question}}
+    text_query = text.bind((json.dumps({**expr, 'sort': sort}, allow_nan=False),))
+    vector_query = nearest.bind((json.dumps(expr, allow_nan=False), embedding))
+    words = list(read(session, text_query))
+    near = list(read(session, vector_query))
     docs = {row.id: json.loads(row.doc) for row in words + near}
     ids = fuse([row.id for row in words], [row.id for row in near])
     return [(key, docs[key]) for key in ids[:3]]
@@ -35,8 +27,11 @@ def retrieve(session, statement, question, embedding, filters):
 if __name__ == '__main__':
     with cluster() as client:
         session = client.connect()
-        statement = session.prepare(
+        text = session.prepare(
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) LIMIT 5')
-        for key, doc in retrieve(session, statement, 'river trails', [1, 0, 0],
+        nearest = session.prepare(
+            'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
+            'ORDER BY embedding ANN OF ? LIMIT 5')
+        for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
                                  {'price': {'$lte': 24}}):
             print(key, doc['title'])

@@ -46,7 +46,7 @@ SCHEMA = [
        USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {
            'text_paths': 'name, brand, tags, subcategory, description',
            'typing_paths': 'name, brand', 'index_analyzer': 'english',
-           'pattern_paths': 'sku', 'vector_column': 'embedding'}""",
+           'pattern_paths': 'sku'}""",
     """CREATE CUSTOM INDEX IF NOT EXISTS gear_vectors ON gear (embedding)
        USING 'StorageAttachedIndex' WITH OPTIONS = {'similarity_function': 'cosine'}""",
 ]

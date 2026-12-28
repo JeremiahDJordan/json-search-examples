@@ -79,9 +79,10 @@ with sync_playwright() as playwright:
                     assert len(queries) == 2
                     for query in queries:
                         assert 'sort' in json.loads(query)
+                    assert page.locator('.snippet.cql').filter(has_text='ORDER BY embedding ANN OF ?').count() == 1
                 if file.stem == 'folio':
                     assert page.locator('#on-a-mac').count() == 1
-                    assert page.locator('.snippet.cql').count() == 1
+                    assert page.locator('.snippet.cql').count() == 2
                 assert page.locator('.snippet .copy').count() == page.locator('pre').count() > 0
                 page.locator('.skip').focus()
                 page.keyboard.press('Enter')

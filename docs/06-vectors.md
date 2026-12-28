@@ -25,13 +25,22 @@ INSERT INTO guide.books (id,doc,embedding) VALUES
 
 <!-- end -->
 
-Supply a vector in `sort`. Rows without a live vector do not qualify. The nearest three here are *River Trails*, *Coast Paths* and *Dune Tracks*.
+## Bind the vector in CQL
+
+Use `ORDER BY embedding ANN OF` for approximate nearest neighbors. In a prepared statement, bind a JSON string to the first marker and a list of floats to the second. The driver sends the list as a CQL `vector<float, 3>`, just as it does on an insert.
+
+```cql
+SELECT id, doc FROM guide.books WHERE expr(by_book, ?)
+ORDER BY embedding ANN OF ? LIMIT 3;
+```
+
+Use `'{}'` to search all documents. Rows without a live vector do not qualify. The three books nearest to the walking vector are *River Trails*, *Coast Paths* and *Dune Tracks*.
 
 <!-- example nearest -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+SELECT id FROM guide.books WHERE expr(by_book, '{}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
 ```
 
 ```text
@@ -43,9 +52,38 @@ id
 
 <!-- end -->
 
-Filter before selecting the nearest rows. There are only two matching river books.
+To restrict the search, put only `filter` in the expression. Cassandra filters before choosing the nearest rows. Only two books match the river tag.
 
 <!-- example filtered -->
+
+```cql
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":"river"}}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'rerank_k': 20};
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+Set `LIMIT` from 1 through 1,000. The entire result arrives in one page even if the driver requests fewer rows.
+
+## Choose candidates
+
+The optional `rerank_k` in `WITH ann_options` sets how many candidate vectors to compare. Choose a value from `LIMIT` through 1,000 or omit the clause to let Cassandra choose. The example above asks for 20 candidates and returns up to three books.
+
+Write `rerank_k` as an integer literal. A bind marker here causes a syntax error. If the application needs several candidate counts, prepare a statement for each. The `use_pruning` option is unsupported.
+
+A larger candidate count can improve recall at a cost in work. It changes nothing when all eligible vectors are compared. Test with questions whose expected hits you know.
+
+## Put the vector in JSON
+
+To send the query as a single JSON string, put the vector in a `$vector` sort and the optional candidate count in `candidates`. This gives the same search as the filtered CQL example. Use one form per statement.
+
+<!-- example jsonvector -->
 
 ```cql
 SELECT id FROM guide.books
@@ -60,9 +98,7 @@ id
 
 <!-- end -->
 
-## Send a vector as base64
-
-Real embeddings have hundreds of numbers. Written out in JSON, each takes about 20 characters. Send base64 instead. Pack the numbers as 32-bit floats, highest byte first, and put the encoded text in `$binary`. The vector shrinks to about a quarter, stays exact and the server doesn't have to read decimal numbers. This is the first search above with its three numbers in base64.
+For a long vector, `$binary` accepts base64 of 32-bit floats, highest byte first. This encodes `[1,0,0]` for the unfiltered search.
 
 <!-- example binary -->
 
@@ -80,14 +116,6 @@ id
 
 <!-- end -->
 
-The function `binary` in the [example below](#combine-words-and-meaning) does this in Python. For an insert, bind the list to the `vector` column. The driver sends it in binary.
-
-## Choose candidates
-
-Only a `$vector` sort accepts `candidates` at the root. It controls how many matching neighbors each node seeks. Choose a value from CQL `LIMIT` through 1,000. Partitions searched separately with `IN` share it, each getting at least `LIMIT`.
-
-Leave it out to let the node choose. A larger search can miss fewer close neighbors but costs more work. It changes nothing when all eligible vectors are compared. Treat nearest-neighbor ranking as approximate. Test changes with representative questions whose expected hits you know.
-
 ## Combine words and meaning
 
 A word **filter** can restrict a vector sort. This discards every document that lacks the word.
@@ -95,8 +123,8 @@ A word **filter** can restrict a vector sort. This discards every document that 
 <!-- example combined -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}},"sort":{"$vector":[1,0,0]}}') LIMIT 3;
+SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}}}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
 ```
 
 ```text
@@ -118,9 +146,7 @@ Run [fusion.py](examples/fusion.py) with the [connection](examples/connect.py) a
 <!-- example fusion.py -->
 
 ```python
-import base64
 import json
-import struct
 from collections import defaultdict
 from connect import cluster
 from search import read
@@ -134,19 +160,13 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
-def binary(vector):
-    floats = struct.pack(f'>{len(vector)}f', *vector)
-    return {'$binary': base64.b64encode(floats).decode('ascii')}
-
-
-def retrieve(session, statement, question, embedding, filters):
-    def query(order):
-        expr = dict(filter=filters, sort=order)
-        bound = statement.bind((json.dumps(expr, allow_nan=False),))
-        return list(read(session, bound))
-
-    words = query({'$search': {'path': ['title', 'summary'], 'query': question}})
-    near = query({'$vector': binary(embedding)})
+def retrieve(session, text, nearest, question, embedding, filters):
+    expr = {'filter': filters} if filters else {}
+    sort = {'$search': {'path': ['title', 'summary'], 'query': question}}
+    text_query = text.bind((json.dumps({**expr, 'sort': sort}, allow_nan=False),))
+    vector_query = nearest.bind((json.dumps(expr, allow_nan=False), embedding))
+    words = list(read(session, text_query))
+    near = list(read(session, vector_query))
     docs = {row.id: json.loads(row.doc) for row in words + near}
     ids = fuse([row.id for row in words], [row.id for row in near])
     return [(key, docs[key]) for key in ids[:3]]
@@ -155,9 +175,12 @@ def retrieve(session, statement, question, embedding, filters):
 if __name__ == '__main__':
     with cluster() as client:
         session = client.connect()
-        statement = session.prepare(
+        text = session.prepare(
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) LIMIT 5')
-        for key, doc in retrieve(session, statement, 'river trails', [1, 0, 0],
+        nearest = session.prepare(
+            'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
+            'ORDER BY embedding ANN OF ? LIMIT 5')
+        for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
                                  {'price': {'$lte': 24}}):
             print(key, doc['title'])
 ```

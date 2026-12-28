@@ -8,7 +8,7 @@ from collections import Counter
 
 from fastapi import HTTPException
 
-from store.data import BRANDS, CATEGORY_LABELS, COLORS, SIZES, vector
+from store.data import BRANDS, CATEGORY_LABELS, COLORS, SIZES
 
 SORT = {"price_asc": {"price": 1}, "price_desc": {"price": -1}, "newest": {"created_at": -1}, "rating": {"rating": -1}}
 WEIGHTS = {"name": 4, "brand": 2.5, "tags": 2, "subcategory": 1.5, "description": 1}
@@ -77,13 +77,13 @@ def suggest(q):
                                   "prefix": True, "matchCriteria": "all"}}}
 
 
-def similar(product, embedding, same_category):
+def similar(db, product, embedding, same_category):
     price = product["price"]
     where = {"in_stock": True, "_id": {"$ne": product["sku"]},
              "price": {"$gte": round(price * .5, 2), "$lte": round(price * 1.6, 2)}}
     if same_category:
         where["category"] = product["category"]
-    return {"filter": where, "sort": {"$vector": vector(embedding)}, "candidates": 60}
+    return db.nearest("similar", where, embedding)
 
 
 def choices(category):
@@ -134,10 +134,7 @@ def facets(db, q, selection, sku, groups):
 
 def hybrid(db, q, selection):
     text = db.top(expression(q, selection, "relevance", meaning=True), 60)
-    semantic = {"sort": {"$vector": vector(db.encoder.query(q))}, "candidates": 120}
-    if selection:
-        semantic["filter"] = filters(selection)
-    nearest = db.top(semantic, 60)
+    nearest = db.nearest("meaning", filters(selection), db.encoder.query(q).tolist())
 
     # Reciprocal rank fusion gives each list an equal vote, independent of the score scale.
     scores = Counter()
@@ -213,6 +210,10 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
 STATEMENTS = {
     "browse": "SELECT doc FROM gear WHERE expr(gear_search, ?)",
     "top": "SELECT doc FROM gear WHERE expr(gear_search, ?) LIMIT ?",
+    "meaning": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
+               "LIMIT 60 WITH ann_options = {'rerank_k': 120}",
+    "similar": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
+               "LIMIT 6 WITH ann_options = {'rerank_k': 60}",
     "count": "SELECT id FROM gear WHERE expr(gear_search, ?) LIMIT ?",
     "detail": "SELECT doc, embedding FROM gear WHERE id = ?",
     "update": "UPDATE gear SET doc = ? WHERE id = ?",
@@ -246,3 +247,7 @@ class Queries:
 
     def top(self, expr, limit):
         return [json.loads(row.doc) for row in self.run("top", expr, limit, size=limit).current_rows]
+
+    def nearest(self, name, where, embedding):
+        expression = {"filter": where} if where else {}
+        return [json.loads(row.doc) for row in self.run(name, expression, embedding)]

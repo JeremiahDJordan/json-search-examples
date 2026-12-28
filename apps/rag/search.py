@@ -1,4 +1,3 @@
-import base64
 import json
 from collections import Counter
 from time import perf_counter
@@ -21,26 +20,20 @@ class Search:
         self.steps = []
         self.docs = {}
 
-    def read(self, label, statement, value):
+    def read(self, label, statement, *values):
         start = perf_counter()
-        rows = list(self.library.session.execute(statement, (value,)))
-        self.steps.append(dict(label=label, cql=statement.query_string, bound=value,
+        rows = list(self.library.session.execute(statement, values))
+        self.steps.append(dict(label=label, cql=statement.query_string, bound=values,
                                count=len(rows), ms=round((perf_counter() - start) * 1000, 1)))
         self.docs.update((row.id, json.loads(row.doc)) for row in rows)
         return [row.id for row in rows]
 
-    def ranked(self, label, sort):
-        expression = json.dumps({"filter": self.filters, "sort": sort}, ensure_ascii=False)
-        return self.read(label, self.library.search, expression)
-
     def retrieve(self, question):
-        words = self.ranked("Words", {"$search": {
-            "query": question,
-            "path": {"title": 2, "heading": 3, "text": 1}
-        }})
+        expression = {"filter": self.filters} if self.filters else {}
+        sort = {"$search": {"query": question, "path": {"title": 2, "heading": 3, "text": 1}}}
+        words = self.read("Words", self.library.search, json.dumps({**expression, "sort": sort}, ensure_ascii=False))
         vector = next(encoder().query_embed(question))
-        floats = base64.b64encode(vector.astype(">f4").tobytes()).decode("ascii")
-        meaning = self.ranked("Meaning", {"$vector": {"$binary": floats}})
+        meaning = self.read("Meaning", self.library.nearest, json.dumps(expression, ensure_ascii=False), vector.tolist())
         return words, meaning, fuse(words, meaning)
 
     def context(self, ranking):

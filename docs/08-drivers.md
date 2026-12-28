@@ -1,6 +1,6 @@
 # Use a driver
 
-Prepare a fixed statement for each query shape and reuse it. Bind the entire serialized expression as **one text value**. Keep index names, operators and paths under application control. Validate the type of each user value. A JSON serializer alone cannot stop an input object from becoming an operator. Never concatenate input into CQL or JSON.
+Prepare a fixed statement for each query shape and reuse it. Bind the entire serialized expression as **one text value**. For [nearest neighbors](06-vectors.md#bind-the-vector-in-cql), bind the embedding separately as a vector. Keep index names, operators and paths under application control. Validate the type of each user value. A JSON serializer alone cannot stop an input object from becoming an operator. Never concatenate input into CQL or JSON.
 
 Run these [examples](examples/README.md) after loading the catalog. They read five walking guides in batches of two. The Java and Node.js excerpts show the query inside each program. All use `CASSANDRA_CONTACT_POINTS` and `CASSANDRA_LOCAL_DC`. Reuse sessions across requests.
 

@@ -38,7 +38,16 @@ edits      = { [maxEdits: integer], [prefixLength: integer] }
 vector     = array of numbers | { $binary: base64 string }
 ```
 
-Empty or omitted filters and empty conjunctions accept every valid document. Empty disjunctions accept none. Empty or omitted sorts request no order. Only vector sorts allow `candidates`. Separate `$match` paths with commas.
+Empty or omitted filters and empty conjunctions accept every valid document. Empty disjunctions accept none. An empty or omitted sort leaves ordering to the CQL statement. Only a `$vector` sort allows `candidates`. Separate `$match` paths with commas.
+
+## Vector order in CQL
+
+```cql
+SELECT id, doc FROM guide.books WHERE expr(by_book, ?)
+ORDER BY embedding ANN OF ? LIMIT 10 WITH ann_options = {'rerank_k': 20};
+```
+
+Bind a filter expression or `'{}'`, then a vector matching the indexed column. Omit JSON `sort` and `candidates`. Set `LIMIT` from 1 to 1,000 and optionally `rerank_k` to an integer literal from `LIMIT` to 1,000. `use_pruning` is unsupported. Both [vector forms](06-vectors.md#bind-the-vector-in-cql) return one page regardless of fetch size.
 
 ## Operators
 
@@ -63,7 +72,7 @@ See [worked filters](03-filters.md), [all index options and defaults](02-index.m
 - `_id` requires a one-column partition key without clustering columns. Use numbers for numeric keys, booleans for boolean keys, strings for text, ASCII, inet, date and time, hex strings starting with `0x` for blobs, strings or `$uuid` for UUIDs, and **`{"$date":1000}`** for a timestamp one second after the epoch.
 - Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, pattern or sort.
 - At the document root, `$vector`, `$vectorize` and `$lexical` allow only existence checks. A document member named `$vector` does not populate the vector column.
-- Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. In a `$vector` sort it holds the [query vector](06-vectors.md#send-a-vector-as-base64).
+- Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. In a `$vector` sort it holds the [query vector](06-vectors.md#put-the-vector-in-json).
 
 ## Analyzers
 
@@ -85,7 +94,7 @@ Both analyzer options apply across the index. Built-ins include `standard`, `sim
 
 ## Permissions and index builds
 
-In addition to `SELECT`, a masked document column requires `SELECT_MASKED` or `UNMASK` on the table for every `expr` read, even when selecting only IDs. Restricting a masked partition key, including through `_id`, requires the same permission. Otherwise Cassandra denies the read.
+In addition to `SELECT`, a masked document column requires `SELECT_MASKED` or `UNMASK` on the table for every `expr` read, even when selecting only IDs. Restricting a masked partition key, including through `_id`, or ranking by a masked vector requires the same permission. Otherwise Cassandra denies the read.
 
 Validate old JSON before building. Invalid rows can remain unreadable through the index. Wait for schema agreement and the build on every node before [switching indexes](02-index.md#choose-options). Too few ready replicas for the chosen consistency can cause a read failure with reason 503 (`INDEX_BUILD_IN_PROGRESS`) or 6 (`INDEX_NOT_AVAILABLE`). Vector queries also need a ready vector SAI or can fail with reason 6.
 
@@ -158,6 +167,8 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 | `$match can't be negated, at path 'filter.$not.title.$match'` | Use a positive word condition. |
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
 | `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
+| `An ORDER BY with ANN OF needs a LIMIT of at most 1000` | Set a CQL LIMIT from 1 to 1,000. |
+| `The query has two orders: "sort" in the expression, and ORDER BY` | Remove sort from the expression when using ORDER BY embedding ANN OF. |
 | `$vector has 2 numbers, but the vectors in column embedding have 3` | Check the embedding model and dimension. |
 | `The query has a LIMIT of 3 and needs at least as many candidates, not 2` | Raise candidates to LIMIT or omit candidates. |
 | `Duplicate member name, at path 'filter.tags'` | Use an explicit $and for two tests of one path. |

@@ -23,6 +23,7 @@
   "nearest": "id\n1\n4\n10",
   "filtered": "id\n1\n3",
   "combined": "id\n1\n3",
+  "jsonvector": "id\n1\n3",
   "binary": "id\n1\n4\n10",
   "suggestions": "id\n1\n21\n3",
   "facets": "count\n3",
@@ -73,6 +74,8 @@
   "suffix": "id\n3",
   "free": "id\n1",
   "pinned": "id\n1",
+  "annlimit": "An ORDER BY with ANN OF needs a LIMIT of at most 1000",
+  "twoorders": "The query has two orders: \"sort\" in the expression, and ORDER BY",
   "filters": [
     "1",
     "1, 3",

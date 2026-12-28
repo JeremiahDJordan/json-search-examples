@@ -80,8 +80,12 @@ class CassandraTest(unittest.TestCase):
             self.assertIn(target, ranking[:5])
         context = search.context(combined)
         self.assertEqual({d["number"] for d in context[:3]}, {11, 12, 13})
-        for step in search.steps[:2]:
-            self.assertEqual(json.loads(step["bound"])["filter"], filters)
+        word_step, vector_step = search.steps[:2]
+        self.assertEqual(json.loads(word_step["bound"][0])["filter"], filters)
+        self.assertIn("ORDER BY embedding ANN OF ? LIMIT 20", vector_step["cql"])
+        expression, vector = vector_step["bound"]
+        self.assertEqual(json.loads(expression), {"filter": filters})
+        self.assertEqual(len(vector), 384)
         for doc in search.docs.values():
             self.assertEqual(doc["section"], "Managing")
 
@@ -117,6 +121,12 @@ class CassandraTest(unittest.TestCase):
             for i in range(2):
                 session.execute(self.library.delete, (f"upload/{name}/hours.md/{i}",))
             session.execute(session.prepare("DELETE FROM facets WHERE collection=?"), (name,))
+
+    def test_unfiltered_ranking(self):
+        search = Search(self.library, {})
+        _, meaning, _ = search.retrieve("How do I list snapshots?")
+        self.assertEqual(search.steps[1]["bound"][0], "{}")
+        self.assertEqual(len(meaning), 20)
 
     def test_small_collection(self):
         filters = dict(collection="Workshop", section="Schedule", kind="Markdown")

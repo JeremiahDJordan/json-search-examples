@@ -16,6 +16,8 @@ fixes = {
     'negative': 'Use a positive word condition.',
     'dollar': 'Rename that field before writing.',
     'limit': 'Add LIMIT to the SELECT. Use a filter alone to count.',
+    'annlimit': 'Set a CQL LIMIT from 1 to 1,000.',
+    'twoorders': 'Remove sort from the expression when using ORDER BY embedding ANN OF.',
     'badvector': 'Check the embedding model and dimension.',
     'candidates': 'Raise candidates to LIMIT or omit candidates.',
     'duplicate': 'Use an explicit $and for two tests of one path.',

@@ -91,6 +91,16 @@ def run(session):
         pass
     else:
         raise AssertionError('accepted an invalid price')
+    ann = session.prepare('SELECT id FROM guide.books WHERE expr(by_book, ?) '
+                          "ORDER BY embedding ANN OF ? LIMIT 3 WITH ann_options = {'rerank_k': 20}")
+    for expr, label in [({}, 'nearest'), ({'filter': {'tags': 'river'}}, 'filtered')]:
+        bound = ann.bind((json.dumps(expr), [1.0, 0.0, 0.0]))
+        bound.fetch_size = 1
+        result = session.execute(bound)
+        assert not result.has_more_pages
+        assert formatted(result.current_rows) == out[label]
+    assert out['filtered'] == out['jsonvector']
+    assert out['nearest'] == out['binary']
     for name in ('words', 'sort', 'nearest', 'tenant'):
         page = session.execute(SimpleStatement(queries[name], fetch_size=1))
         if name == 'nearest':
