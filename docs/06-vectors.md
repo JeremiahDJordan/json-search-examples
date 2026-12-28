@@ -60,6 +60,28 @@ id
 
 <!-- end -->
 
+## Send a vector as base64
+
+Real embeddings have hundreds of numbers. Written out in JSON, each takes about 20 characters. Send base64 instead. Pack the numbers as 32-bit floats, highest byte first, and put the encoded text in `$binary`. The vector shrinks to about a quarter, stays exact and the server doesn't have to read decimal numbers. This is the first search above with its three numbers in base64.
+
+<!-- example binary -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$vector":{"$binary":"P4AAAAAAAAAAAAAA"}}}') LIMIT 3;
+```
+
+```text
+id
+1
+4
+10
+```
+
+<!-- end -->
+
+The function `binary` in the [example below](#combine-words-and-meaning) does this in Python. For an insert, bind the list to the `vector` column. The driver sends it in binary.
+
 ## Choose candidates
 
 Only a `$vector` sort accepts `candidates` at the root. It controls how many matching neighbors each node seeks. Choose a value from CQL `LIMIT` through 1,000. Partitions searched separately with `IN` share it, each getting at least `LIMIT`.
@@ -96,7 +118,9 @@ Run [fusion.py](examples/fusion.py) with the [connection](examples/connect.py) a
 <!-- example fusion.py -->
 
 ```python
+import base64
 import json
+import struct
 from collections import defaultdict
 from connect import cluster
 from search import read
@@ -110,6 +134,11 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
+def binary(vector):
+    floats = struct.pack(f'>{len(vector)}f', *vector)
+    return {'$binary': base64.b64encode(floats).decode('ascii')}
+
+
 def retrieve(session, statement, question, embedding, filters):
     def query(order):
         expr = dict(filter=filters, sort=order)
@@ -117,7 +146,7 @@ def retrieve(session, statement, question, embedding, filters):
         return list(read(session, bound))
 
     words = query({'$search': {'path': ['title', 'summary'], 'query': question}})
-    near = query({'$vector': embedding})
+    near = query({'$vector': binary(embedding)})
     docs = {row.id: json.loads(row.doc) for row in words + near}
     ids = fuse([row.id for row in words], [row.id for row in near])
     return [(key, docs[key]) for key in ids[:3]]

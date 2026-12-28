@@ -1,4 +1,6 @@
+import base64
 import json
+import struct
 from collections import defaultdict
 from connect import cluster
 from search import read
@@ -12,6 +14,11 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
+def binary(vector):
+    floats = struct.pack(f'>{len(vector)}f', *vector)
+    return {'$binary': base64.b64encode(floats).decode('ascii')}
+
+
 def retrieve(session, statement, question, embedding, filters):
     def query(order):
         expr = dict(filter=filters, sort=order)
@@ -19,7 +26,7 @@ def retrieve(session, statement, question, embedding, filters):
         return list(read(session, bound))
 
     words = query({'$search': {'path': ['title', 'summary'], 'query': question}})
-    near = query({'$vector': embedding})
+    near = query({'$vector': binary(embedding)})
     docs = {row.id: json.loads(row.doc) for row in words + near}
     ids = fuse([row.id for row in words], [row.id for row in near])
     return [(key, docs[key]) for key in ids[:3]]

@@ -63,23 +63,7 @@ See [worked filters](03-filters.md), [all index options and defaults](02-index.m
 - `_id` requires a one-column partition key without clustering columns. Use numbers for numeric keys, booleans for boolean keys, strings for text, ASCII, inet, date and time, hex strings starting with `0x` for blobs, strings or `$uuid` for UUIDs, and **`{"$date":1000}`** for a timestamp one second after the epoch.
 - Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, pattern or sort.
 - At the document root, `$vector`, `$vectorize` and `$lexical` allow only existence checks. A document member named `$vector` does not populate the vector column.
-- Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. For a query vector, base64 encodes big-endian 32-bit floats. This read is equivalent to the [three-number example](06-vectors.md#store-and-search).
-
-<!-- example binary -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$vector":{"$binary":"P4AAAAAAAAAAAAAA"}}}') LIMIT 3;
-```
-
-```text
-id
-1
-4
-10
-```
-
-<!-- end -->
+- Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. In a `$vector` sort it holds the [query vector](06-vectors.md#send-a-vector-as-base64).
 
 ## Analyzers
 

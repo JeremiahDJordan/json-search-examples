@@ -124,7 +124,7 @@ The matching books are *River Trails*, *Ridge Routes* and *River Birds*. Select 
 
 Use the [fusion example](06-vectors.md#combine-words-and-meaning) as the retrieval step. In a longer book, give each passage its own row with a stable key, source title, page number and text. Analyze the title and passage, then store an embedding of that passage. Keep the tenant restriction on both reads.
 
-1. Embed the question. Send its words and vector in separate searches.
+1. Embed the question. Send its words and its vector [as base64](06-vectors.md#send-a-vector-as-base64) in separate searches.
 2. Merge by passage key. Trim overlapping passages and fit the text to the model’s input budget.
 3. Pass the chosen excerpts and source keys as quoted data. Ask for citations and an explicit “no source found” when they do not answer the question.
 4. Accept only citations whose keys belong to the retrieved set. Check access again before opening the source.

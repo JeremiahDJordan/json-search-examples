@@ -1,3 +1,4 @@
+import base64
 import json
 from collections import Counter
 from time import perf_counter
@@ -38,7 +39,8 @@ class Search:
             "path": {"title": 2, "heading": 3, "text": 1}
         }})
         vector = next(encoder().query_embed(question))
-        meaning = self.ranked("Meaning", {"$vector": vector.tolist()})
+        floats = base64.b64encode(vector.astype(">f4").tobytes()).decode("ascii")
+        meaning = self.ranked("Meaning", {"$vector": {"$binary": floats}})
         return words, meaning, fuse(words, meaning)
 
     def context(self, ranking):
