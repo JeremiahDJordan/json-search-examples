@@ -87,8 +87,18 @@ function showSources(passages, words) {
     for (const token of doc.text.split(/([\p{L}\p{N}_]+)/u)) {
       body.append(words.includes(token.toLowerCase()) ? node('mark', token) : token)
     }
-    item.append(title, node('small', [doc.section, ...doc.path].join(' › ')), body,
-      node('small', doc.source + ' · ' + doc.version + ' · Passage ' + (doc.number + 1)))
+    const origin = node('small', '')
+    if (doc.url) {
+      const link = node('a', 'Read this section in the Apache Cassandra docs ↗')
+      link.href = doc.url
+      link.target = '_blank'
+      link.rel = 'noopener'
+      origin.append(link)
+    } else {
+      origin.append(doc.source)
+    }
+    origin.append(' · ' + doc.version + ' · Passage ' + (doc.number + 1))
+    item.append(title, node('small', [doc.section, ...doc.path].join(' › ')), body, origin)
     $('passages').append(item)
   })
 }

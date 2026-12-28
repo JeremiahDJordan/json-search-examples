@@ -64,6 +64,7 @@ summary {font-weight:600}
 .passage {padding:15px 0; border-bottom:1px solid var(--line); scroll-margin:18px}
 .number {margin-right:8px}
 .passage p {margin:10px 0; color:inherit; font-size:15px}
+.passage a {color:var(--violet)}
 mark {background:var(--highlight); color:inherit}
 small {color:var(--muted); font-size:13px}
 aside,dialog {border:1px solid var(--line); background:var(--paper); border-radius:16px; padding:22px; color:inherit}

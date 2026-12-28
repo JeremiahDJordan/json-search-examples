@@ -43,13 +43,14 @@ The first build downloads the models and prepares the shop embeddings. On startu
 1. In [Folio](http://127.0.0.1:31451/), type **How does compaction work?** and click **Ask**. The wording of the answer can differ from the picture.
 2. Click the number after a sentence. It is a citation.
 3. Read the passage it opens. Words that match your question are marked.
-4. Under **What happened**, open a search such as **Words**.
-5. The first box is the CQL statement.
-6. The second box is the JSON bound to its `?`.
+4. Follow the link below it to the same section on the Apache Cassandra site.
+5. Under **What happened**, open a search such as **Words**.
+6. The first box is the CQL statement.
+7. The second box is the JSON bound to its `?`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="apps/rag/images/quickstart-dark.webp">
-  <img src="apps/rag/images/quickstart-light.webp" alt="Folio with six numbered arrows. They point at the question, a citation in the answer, the cited passage, the search named Words, its CQL and its bound JSON.">
+  <img src="apps/rag/images/quickstart-light.webp" alt="Folio with seven numbered arrows. They point at the question, a citation in the answer, the cited passage, its link to the original page, the search named Words, its CQL and its bound JSON.">
 </picture>
 
 ### Try the shop

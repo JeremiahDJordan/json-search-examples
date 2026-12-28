@@ -1,4 +1,4 @@
-"""Take the annotated screenshots of the quick start from the running example apps."""
+"""Take the screenshots of Folio and the quick start from the running example apps."""
 import base64
 import os
 from pathlib import Path
@@ -90,20 +90,30 @@ def save(page, name, theme, clip, *marks):
     print(path.relative_to(REPO), path.stat().st_size // 1024, 'KiB')
 
 
-def folio(page, theme):
-    page.set_viewport_size({'width': 1400, 'height': 1200})
+def ask(page, question, width):
+    page.set_viewport_size({'width': width, 'height': 1295})
     page.goto(FOLIO)
     page.locator('#submit:enabled').wait_for()
-    page.locator('#question').fill('How does compaction work?')
+    page.locator('#question').fill(question)
     page.locator('#submit').click()
     page.locator('#submit:enabled').wait_for(timeout=60000)
+
+
+def answer(page, theme):
+    ask(page, 'How do I list snapshots?', 1280)
+    save(page, 'rag/images/answer', theme, (0, 0, 1280, 1295))
+
+
+def folio(page, theme):
+    ask(page, 'How does compaction work?', 1400)
     page.locator('#answer a').first.click()
     page.locator('#steps summary').first.click()
     page.evaluate('scrollTo(0, 0)')
-    save(page, 'rag/images/quickstart', theme, (190, 290, 1210, 850),
+    save(page, 'rag/images/quickstart', theme, (190, 290, 1210, 905),
          ('#question', 'Ask', 1225, 352),
          ('#answer a', 'Click a citation', 610, 757),
          ('.passage[open] p', 'Read the passage', 610, 866),
+         ('.passage[open] small a', 'Open the original page', 330, 1150),
          ('#steps summary', 'Open a search', 1225, 675),
          ('#steps pre', 'CQL', 1225, 740),
          ('#steps small + pre', 'Bound JSON', 1225, 878))
@@ -149,7 +159,7 @@ if __name__ == '__main__':
         browser = playwright.chromium.launch(executable_path=chromium())
         for theme in themes:
             context = browser.new_context(viewport={'width': 1180, 'height': 900}, color_scheme=theme, device_scale_factor=1.5)
-            for take in (folio, search, admin):
+            for take in (answer, folio, search, admin):
                 page = context.new_page()
                 take(page, theme)
                 page.close()

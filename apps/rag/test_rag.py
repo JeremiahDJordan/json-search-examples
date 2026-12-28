@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 
 import app
 from database import connect, initialize
-from passages import DOCS, TAG, passages
+from passages import DOCS, REPOSITORY, SITE, TAG, links, passages
 from search import Search, fuse
 
 
@@ -28,6 +28,17 @@ class PassageTest(unittest.TestCase):
             (["Storage", "Logs", "Recovery"], "Replay."),
             (["Storage", "Memory"], "Flush."),
         ])
+
+    def test_links(self):
+        text = "= Storage\nIntro\n== The `log` files\nA.\n[[named]]\n== Memory\nB.\n== The log files\nC."
+        docs = passages(text, DOCS, "Architecture", "storage.adoc", "AsciiDoc", TAG, "https://example.org/storage.html")
+        self.assertEqual([d["url"].partition(".html")[2] for d in docs], ["", "#the-log-files", "#named", "#the-log-files-2"])
+        urls = links({"sai/working.adoc": "include::_create.adoc[leveloffset=+1]", "sai/_create.adoc": "", "sai/_unused.adoc": ""})
+        self.assertEqual(urls, {
+            "sai/working.adoc": SITE + "sai/working.html",
+            "sai/_create.adoc": SITE + "sai/working.html",
+            "sai/_unused.adoc": REPOSITORY + "sai/_unused.adoc",
+        })
 
     def test_markdown_fence_and_long_paragraph(self):
         text = "# Intro\n## Code\n```sh\n# comment\n```\n" + "abc " * 400

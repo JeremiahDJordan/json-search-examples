@@ -3,8 +3,8 @@
 **Preview.** Cassandra JSON search names and options may change before release.
 
 Follow the [container quick start](../../README.md#quick-start) and open [Folio on port 31451](http://127.0.0.1:31451/).
-Click **How do I list snapshots?** to ask about the Apache Cassandra 5.0 documentation. Open a citation to read the passage,
-then expand **What happened** to inspect the CQL and the bound JSON. Switch to **Workshop** to try
+Click **How do I list snapshots?** to ask about the Apache Cassandra 5.0 documentation. Open a citation to read the passage
+and follow its link to the section on the Apache Cassandra site. Then expand **What happened** to inspect the CQL and the bound JSON. Switch to **Workshop** to try
 the same queries on three passages. **Add document** accepts a Markdown or text file or pasted text.
 Use a new collection name or add to one you made.
 
@@ -66,7 +66,8 @@ uses one data centre and LOCAL_QUORUM for reads and writes, so a majority of its
   per collection would put every passage of a large collection on the same replicas. The trade-off is
   that a search may contact many replicas, even for a small collection.
 * The JSON document lives in `doc text`. It contains the collection, section, title, heading path,
-  final heading, source page, version, kind, ordinal and text. The JSON index analyzes the title,
+  final heading, source page, version, kind, ordinal and text. Passages of the Cassandra documentation
+  also have the web address of their section. The JSON index analyzes the title,
   final heading and text with the English analyzer. It stems words and removes common English words.
   Equality filters use the other JSON fields.
   A separate storage-attached index on `embedding vector<float, 384>` uses cosine similarity.
@@ -85,6 +86,9 @@ at up to 950 characters. AsciiDoc processing is deliberately partial. Some marku
 examples referenced by include directives are missing. Markdown supports hash headings. Plain text
 splits by length. The **Section** menu uses the top-level documentation folder or the section you enter.
 **Kind** distinguishes AsciiDoc, Markdown and plain text.
+
+It also works out the web address of each section on [cassandra.apache.org](https://cassandra.apache.org/doc/5.0/).
+A file that is only included in other pages gets the address of a page that includes it, or of its source on GitHub.
 
 The unmodified archive contains Apache Cassandra documentation under the Apache License 2.0,
 including LICENSE.txt and NOTICE.txt. To reproduce it from a local Apache Cassandra repository,

@@ -34,7 +34,7 @@ def check_link(link, ids):
         target = REPO / unquote(path)
         assert target.is_file() if kind == 'blob' else target.is_dir(), link
     elif parsed.scheme == 'https':
-        assert parsed.hostname in ('github.com', 'huggingface.co', 'developer.apple.com'), link
+        assert parsed.hostname in ('cassandra.apache.org', 'github.com', 'huggingface.co', 'developer.apple.com'), link
     elif parsed.scheme == 'http':
         assert parsed.hostname == '127.0.0.1' and parsed.port in (31431, 31432, 31451, 31452), link
     else:
