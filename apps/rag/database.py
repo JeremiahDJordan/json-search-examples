@@ -58,6 +58,7 @@ class Library:
         self.search = session.prepare("SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20")
         self.nearest = session.prepare(
             "SELECT id, doc FROM passages WHERE expr(passages_json, ?) ORDER BY embedding ANN OF ? LIMIT 20")
+        self.nearest.consistency_level = ConsistencyLevel.LOCAL_ONE
         self.adjacent = session.prepare("SELECT id, doc FROM passages WHERE id IN ?")
 
     def add(self, docs, prefix):

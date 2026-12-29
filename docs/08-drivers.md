@@ -6,7 +6,7 @@ Run these [examples](examples/README.md) after loading the catalog. They read fi
 
 ## Python
 
-[search.py](examples/search.py) uses [connect.py](examples/connect.py). It processes the current page once and passes its state to the next execution. The connection uses protocol v5 and LOCAL_QUORUM. Pass `sockopts=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]` to `Cluster` so requests larger than the driver's 4 KiB write buffer do not wait on Nagle's algorithm and delayed ACKs. The Java and Node.js drivers enable `TCP_NODELAY` by default.
+[search.py](examples/search.py) uses [connect.py](examples/connect.py). It processes the current page once and passes its state to the next execution. The connection uses protocol v5 and LOCAL_QUORUM. Set `LOCAL_ONE` on [vector search](06-vectors.md#combine-words-and-meaning) statements so Cassandra does not downgrade them with a warning. Pass `sockopts=[(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)]` to `Cluster` so requests larger than the driver's 4 KiB write buffer do not wait on Nagle's algorithm and delayed ACKs. The Java and Node.js drivers enable `TCP_NODELAY` by default.
 
 <!-- example search.py -->
 
@@ -73,7 +73,7 @@ if __name__ == '__main__':
 
 ## Handle overload
 
-**Busy node.** The default cap on concurrent ranked searches is the node’s CPU count. A search can wait up to 250 ms for capacity. The coordinator can try another replica once. Retry a coordinator overload or a read failure reporting only reason 506 (`INDEX_TOO_MANY_SEARCHES`). Older protocols may omit reasons. Python retries the same page twice at most, with randomized, increasing delays.
+**Busy node.** The default cap on concurrent ranked text searches is the node’s CPU count. A search can wait up to 250 ms for capacity. The coordinator can try another replica once. Retry a coordinator overload or a read failure reporting only reason 506 (`INDEX_TOO_MANY_SEARCHES`). Older protocols may omit reasons. Python retries the same page twice at most, with randomized, increasing delays.
 
 **Expensive query.** The coordinator turns reason 505 into an invalid request (`InvalidRequestException`) beginning `The search on index <name> is too expensive.` The page exceeded a work or memory limit or used much of its time. Narrow the filter or lengthen the prefix before retrying.
 

@@ -59,7 +59,9 @@ No browser build or writable home directory is needed.
 [database.py](database.py) creates the keyspace, tables and indexes from the [schema.cql](schema.cql) template.
 It substitutes the configured keyspace, data centre and replication factor. Existing schema stays
 as it is. Use NetworkTopologyStrategy with three replicas per data centre in production. This example
-uses one data centre and LOCAL_QUORUM for reads and writes, so a majority of its replicas must respond.
+uses one data centre and LOCAL_QUORUM for reads and writes, except vector searches, which use
+LOCAL_ONE and read one replica. Right after an upload, a vector search can still miss the change,
+because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it.
 
 * Each passage has its own partition in `passages`. Its key combines a document group, source page
   and ordinal. Cassandra hashes the whole key, so a large collection can span the cluster. A partition
@@ -122,7 +124,7 @@ SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
 ```
 
 3. The encoder turns the question into 384 numbers. Folio binds the same filter as the first
-   value and the list of floats as the second. The **Meaning** row shows both. The times include
+   value and the list of floats as the second, and runs this statement at `LOCAL_ONE`. The **Meaning** row shows both. The times include
    reading the rows and exclude embedding and answer generation.
 
 ```cql

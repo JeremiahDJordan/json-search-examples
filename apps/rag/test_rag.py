@@ -10,7 +10,7 @@ if __name__ == "__main__":
     test_library().session.cluster.shutdown()
     unittest.main(module=None, argv=["unittest", "-v", "test_rag", "test_endpoint"])
 
-from cassandra import InvalidRequest
+from cassandra import ConsistencyLevel, InvalidRequest
 from fastapi.testclient import TestClient
 
 import app
@@ -62,8 +62,24 @@ class CassandraTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.library = initialize(connect())
+        cls.warnings = []
+        real_execute = cls.library.session.execute
+
+        def checked_execute(*args, **kwargs):
+            result = real_execute(*args, **kwargs)
+            if result.response_future.warnings:
+                cls.warnings.append(result.response_future.warnings)
+            return result
+
+        cls.library.session.execute = checked_execute
         cls.client = TestClient(app.app)
         app.library = cls.library
+
+    def setUp(self):
+        self.warnings.clear()
+
+    def tearDown(self):
+        self.assertEqual(self.warnings, [])
 
     @classmethod
     def tearDownClass(cls):
@@ -72,6 +88,8 @@ class CassandraTest(unittest.TestCase):
         cls.library.session.cluster.shutdown()
 
     def test_filtered_ranking_and_neighbours(self):
+        self.assertEqual(self.library.nearest.consistency_level, ConsistencyLevel.LOCAL_ONE)
+        self.assertIsNone(self.library.search.consistency_level)
         filters = dict(collection=DOCS, section="Managing", kind="AsciiDoc")
         search = Search(self.library, filters)
         words, meaning, combined = search.retrieve("How do I list snapshots?")

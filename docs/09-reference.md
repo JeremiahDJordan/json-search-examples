@@ -52,9 +52,9 @@ WITH ann_options = {'rerank_k': :k};
 
 <!-- end -->
 
-Bind a filter expression or `'{}'` to `:expression` and a vector matching the indexed column to `:embedding`. Omit JSON `sort` and `candidates`. Bind an integer from 1 to 1,000 to `:rows_wanted` and an integer from that limit to 1,000 to `:k`.
+Bind a filter expression or `'{}'` to `:expression` and a vector matching the indexed column to `:embedding`. Omit JSON `sort` and `candidates`. Bind an integer from 1 to 1,000 to `:rows_wanted`. Bind an integer of at least `:rows_wanted` (up to the `sai_ann_rerank_k_max_value` guardrail, 4,000 by default) to `:k`, or `0` or less to turn reranking off.
 
-Use a literal, a named marker or [a positional marker](06-vectors.md#choose-candidates) for the value of `rerank_k` (CQL `int`). Omit the option or leave its marker unset for automatic selection. A null value is invalid. CQL also accepts markers for `use_pruning` (boolean), but a JSON search rejects either boolean value. Both vector forms return [one page](04-sorting.md#read-a-page) regardless of fetch size.
+Use a literal, a named marker or [a positional marker](06-vectors.md#choose-candidates) for the value of `rerank_k` (CQL `int`) or `use_pruning` (CQL `boolean`). Omit an option or leave its marker unset for automatic selection. A null value is invalid. Both vector forms return [one page](04-sorting.md#read-a-page) regardless of fetch size, read one replica, and return rows with equal scores in any order.
 
 ## Operators
 
@@ -93,7 +93,7 @@ Both analyzer options apply across the index. Built-ins include `standard`, `sim
 | Paths and numbers | Document path up to 1,000 characters, number up to 100 characters and representable as a signed 64-bit integer or finite double |
 | Expression | 65,501 bytes, version 1, 64 field operators, 256 filter objects, 16 nested logical groups, 1,000 values per list |
 | Index | 64 analyzed fields including extra fields for typing |
-| Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. Vector candidates default to automatic and accept LIMIT through 1,000. |
+| Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. JSON `candidates` defaults to automatic and accepts LIMIT through 1,000. CQL `rerank_k` defaults to automatic, accepts 0 or less to turn reranking off, or at least LIMIT up to `sai_ann_rerank_k_max_value` (default 4,000). |
 | Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
 | Word options | Prefix and fuzzy off by default. Final prefix needs two characters. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
 | `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
@@ -109,7 +109,9 @@ When importing SSTables, `nodetool import --require-index-components` (or `-ri`)
 
 ## Consistency and changes
 
-Set ONE, LOCAL_ONE, QUORUM, LOCAL_QUORUM or ALL in the driver. With three local replicas, LOCAL_QUORUM reads and writes overlap on at least one. ONE can see older data. Sorted queries naming partitions reject SERIAL and LOCAL_SERIAL. An unsorted single-partition read accepts them. Table-wide reads can accept them without providing linearizability.
+Set ONE, LOCAL_ONE, QUORUM, LOCAL_QUORUM or ALL in the driver. With three local replicas, LOCAL_QUORUM reads and writes overlap on at least one. ONE can see older data. Sorted queries naming partitions reject SERIAL and LOCAL_SERIAL. An unsorted single-partition read accepts them. Table-wide reads without vector order can accept them without providing linearizability.
+
+Vector searches (`ORDER BY ... ANN OF` and `$vector`) are an exception. They read one replica (`ONE` or `LOCAL_ONE`). A higher level such as `LOCAL_QUORUM` is lowered to one replica with a warning to the client, and `SERIAL` and `LOCAL_SERIAL` are refused. When a replica fails, another one is asked. Right after a write, a vector search can still miss the change, because it asks only one replica, which may not have it yet. A read by key at `LOCAL_QUORUM` shows it.
 
 Edits replace the text cell. Reads recheck candidates. A deleted or expired document stops matching. Expiring only the vector removes it from vector rankings. On clustered tables, a batch deleting a range or partition and writing inside it needs a later timestamp on the write.
 
@@ -176,14 +178,13 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 | `$match can't be negated, at path 'filter.$not.title.$match'` | Use a positive word condition. |
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
 | `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
-| `An ORDER BY with ANN OF needs a LIMIT of at most 1000` | Set a CQL LIMIT from 1 to 1,000. |
-| `Invalid rerank_k value 2 greater than 0 and less than limit 3` | Set rerank_k to at least LIMIT or leave it unset. |
-| `A query on a JSON index doesn't support the ANN option use_pruning` | Omit use_pruning for a JSON search, even when the value is false. |
+| `SAI based ORDER BY clause requires a LIMIT that is not greater than 1000. LIMIT was NO LIMIT` | Set a CQL LIMIT from 1 to 1,000. |
+| `Invalid rerank_k value 2 greater than 0 and less than limit 3` | Set rerank_k to at least LIMIT, 0 or less to turn reranking off, or leave it unset. |
 | `The query has two orders: "sort" in the expression, and ORDER BY` | Remove sort from the expression when using ORDER BY embedding ANN OF. |
 | `$vector has 2 numbers, but the vectors in column embedding have 3` | Check the embedding model and dimension. |
 | `The query has a LIMIT of 3 and needs at least as many candidates, not 2` | Raise candidates to LIMIT or omit candidates. |
 | `Duplicate member name, at path 'filter.tags'` | Use an explicit $and for two tests of one path. |
-| `A sort by $vector needs a LIMIT of at most 1000` | Count the filter alone. Vector search only returns a bounded list. |
+| `Top-K queries can not be run with aggregation` | Count the filter alone. Vector search only returns a bounded list. |
 | `Unknown operator, at path 'filter.title.$not'` | Move $not outside the path. |
 | `Unknown version, the only one is 1, at path 'v'` | Omit v or send 1. |
 | `The pattern must have a character other than %, at path 'filter.title.$like'` | Supply at least one literal character. |

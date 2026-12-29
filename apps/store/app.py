@@ -138,6 +138,7 @@ def initialize(shop, keyspace, stop):
             if stop.is_set():
                 return
             shop.statements = {key: session.prepare(cql) for key, cql in STATEMENTS.items()}
+            shop.statements["nearest"].consistency_level = ConsistencyLevel.LOCAL_ONE
             shop.session = session
             print(f"Shop ready in {keyspace}.", flush=True)
             return

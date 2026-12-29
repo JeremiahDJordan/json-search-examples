@@ -1,5 +1,6 @@
 import json
 from collections import defaultdict
+from cassandra import ConsistencyLevel
 from connect import cluster
 from search import read
 
@@ -32,6 +33,7 @@ if __name__ == '__main__':
         nearest = session.prepare(
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
             "ORDER BY embedding ANN OF ? LIMIT 5 WITH ann_options = {'rerank_k': ?}")
+        nearest.consistency_level = ConsistencyLevel.LOCAL_ONE
         for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
                                  {'price': {'$lte': 24}}, candidates=20):
             print(key, doc['title'])

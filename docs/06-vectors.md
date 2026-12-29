@@ -47,7 +47,7 @@ id
 
 <!-- end -->
 
-To restrict the search, put only `filter` in the expression. Cassandra filters before choosing the nearest rows. Only two books match the river tag.
+To restrict the search, put only `filter` in the expression. Only matching documents can appear in the result; Cassandra chooses how to combine the filter and the vector search. Only two books match the river tag.
 
 <!-- example filtered -->
 
@@ -64,11 +64,13 @@ id
 
 <!-- end -->
 
-Set `LIMIT` from 1 through 1,000. Vector searches return a single page even if the driver requests fewer rows. The [page weight limit](04-sorting.md#read-a-page) can cut that page short.
+Set `LIMIT` from 1 through 1,000. Vector searches return a single page even if the driver requests fewer rows. The [page weight limit](04-sorting.md#read-a-page) can cut that page short. Rows with equal scores come in any order.
+
+A vector search reads one replica (`ONE` or `LOCAL_ONE`). Set `LOCAL_ONE` on the statement; a higher level such as `LOCAL_QUORUM` is lowered to one replica with a warning to the client, and `SERIAL` and `LOCAL_SERIAL` are refused. When a replica fails, Cassandra asks another one. Right after a write, a vector search can still miss the change, because it asks only one replica, which may not have it yet. A read by key at `LOCAL_QUORUM` shows it.
 
 ## Choose candidates
 
-The optional `rerank_k` in `WITH ann_options` sets how many candidate vectors to compare. Choose a value from `LIMIT` through 1,000 or omit the clause to let Cassandra choose. The example above asks for 20 candidates and returns up to three books.
+The optional `rerank_k` in `WITH ann_options` sets how many candidate vectors to compare. Choose a value of at least `LIMIT` (up to the `sai_ann_rerank_k_max_value` guardrail, 4,000 by default), set `0` or less to turn reranking off, or omit the clause to let Cassandra choose. The example above asks for 20 candidates and returns up to three books. You can also set the boolean `use_pruning` option in `WITH ann_options`.
 
 Prepare this statement once to vary both counts between searches. Keep the option name in the CQL and bind its value as an `int`.
 
@@ -81,9 +83,9 @@ ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?};
 
 <!-- end -->
 
-For the river search, bind `'{"filter":{"tags":"river"}}'`, `[1.0, 0.0, 0.0]`, `3` and `20`, in that order. The [Python example](#combine-words-and-meaning) binds the candidate count with a fixed limit. JSON searches do not support `use_pruning`.
+For the river search, bind `'{"filter":{"tags":"river"}}'`, `[1.0, 0.0, 0.0]`, `3` and `20`, in that order. The [Python example](#combine-words-and-meaning) binds the candidate count with a fixed limit.
 
-A larger candidate count can improve recall at a cost in work. It changes nothing when all eligible vectors are compared. Test with questions whose expected hits you know.
+A larger `rerank_k` finds more of the rows that are really the nearest, and costs more. It changes nothing when all eligible vectors are compared. Test with questions whose expected hits you know.
 
 ## Put the vector in JSON
 
@@ -154,6 +156,7 @@ Run [fusion.py](examples/fusion.py) with the [connection](examples/connect.py) a
 ```python
 import json
 from collections import defaultdict
+from cassandra import ConsistencyLevel
 from connect import cluster
 from search import read
 
@@ -186,6 +189,7 @@ if __name__ == '__main__':
         nearest = session.prepare(
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
             "ORDER BY embedding ANN OF ? LIMIT 5 WITH ann_options = {'rerank_k': ?}")
+        nearest.consistency_level = ConsistencyLevel.LOCAL_ONE
         for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
                                  {'price': {'$lte': 24}}, candidates=20):
             print(key, doc['title'])

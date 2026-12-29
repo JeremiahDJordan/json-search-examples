@@ -97,7 +97,7 @@ To use just Cassandra and the CQL shell, run `./examples build cluster` and `./e
 ./examples cql -e 'SELECT cluster_name, data_center, rack FROM system.local;'
 ```
 
-The examples use `NetworkTopologyStrategy` with replication factor 3 and `LOCAL_QUORUM`. Two live replicas can answer a search. This is a local demo with no login or TLS. Only CQL and the app ports are published, all on IPv4 loopback. Run it on a trusted machine.
+The examples use `NetworkTopologyStrategy` with replication factor 3 and `LOCAL_QUORUM`, except vector searches, which use `LOCAL_ONE`. Two live replicas can answer every search. This is a local demo with no login or TLS. Only CQL and the app ports are published, all on IPv4 loopback. Run it on a trusted machine.
 
 ## Build the server
 

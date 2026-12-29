@@ -264,6 +264,9 @@ search() {
     result=$(curl --fail --silent --show-error --max-time 30 \
         "http://127.0.0.1:${ports[store]}/api/products?q=jacket&include_facets=false")
     grep -Eq '"products": *\[\{' <<<"$result" || die 'No products returned'
+    result=$(curl --fail --silent --show-error --max-time 30 \
+        "http://127.0.0.1:${ports[store]}/api/products?q=warm+rain+hike&mode=hybrid&include_facets=false")
+    grep -Eq '"products": *\[\{' <<<"$result" || die 'No hybrid products returned'
     echo 'Shop search returned products'
 }
 
@@ -272,7 +275,7 @@ smoke() {
     down
     up all
     search
-    echo 'Checking LOCAL_QUORUM with node3 down'
+    echo 'Checking searches with node3 down'
     stop node3
     trap 'start node3' EXIT
     search
