@@ -73,7 +73,7 @@ if __name__ == '__main__':
 
 ## Handle overload
 
-**Busy node.** The default cap on concurrent ranked text searches is the node’s CPU count. A search can wait up to 250 ms for capacity. The coordinator can try another replica once. Retry a coordinator overload or a read failure reporting only reason 506 (`INDEX_TOO_MANY_SEARCHES`). Older protocols may omit reasons. Python retries the same page twice at most, with randomized, increasing delays.
+**Busy node.** The default cap on concurrent ranked text searches is the node’s CPU count. A search waits up to 250 ms for capacity if another replica can take over, and the coordinator can try that one once. If every replica is needed, as with a node down at LOCAL_QUORUM, the search can wait longer, until half of the read timeout is left. Retry a coordinator overload or a read failure reporting only reason 506 (`INDEX_TOO_MANY_SEARCHES`). Older protocols may omit reasons. Python retries the same page twice at most, with randomized, increasing delays.
 
 **Expensive query.** The coordinator turns reason 505 into an invalid request (`InvalidRequestException`) beginning `The search on index <name> is too expensive.` The page exceeded a work or memory limit or used much of its time. Narrow the filter or lengthen the prefix before retrying.
 
