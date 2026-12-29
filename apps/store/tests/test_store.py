@@ -24,7 +24,7 @@ try:
     from cassandra.cluster import NoHostAvailable
     from fastapi.testclient import TestClient
 
-    from app import OFFLINE, create_app, make_cluster
+    from app import OFFLINE, connect, create_app, make_cluster
 except (ImportError, RuntimeError):
     pytest.exit(INSTALL, returncode=2)
 except SystemExit as error:
@@ -63,6 +63,8 @@ def shops():
         except NoHostAvailable:
             pytest.exit(OFFLINE, returncode=2)
         try:
+            # Create the tables first. Schema changes by both apps at once can leave the nodes with different schemas.
+            connect(keyspace).cluster.shutdown()
             with running(keyspace) as first, running(keyspace) as second:
                 wait_until_ready(first)
                 wait_until_ready(second)
