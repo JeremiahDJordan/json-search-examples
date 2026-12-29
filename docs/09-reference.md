@@ -95,7 +95,7 @@ Both analyzer options apply across the index. Built-ins include `standard`, `sim
 | Index | 64 analyzed fields including extra fields for typing |
 | Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. JSON `candidates` defaults to automatic and accepts LIMIT through 1,000. CQL `rerank_k` defaults to automatic, accepts 0 or less to turn reranking off, or at least LIMIT up to `sai_ann_rerank_k_max_value` (default 4,000). |
 | Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
-| Word options | Prefix and fuzzy off by default. Final prefix needs two characters. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
+| Word options | Prefix and fuzzy off by default. A final prefix after a longer word needs two characters, a query of one letter is a prefix. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
 | `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
 | String patterns | Up to 1,000 characters for LIKE and 1–64 for whole-value fuzzy. Empty or percent-only LIKE and overly complex patterns are refused. |
 

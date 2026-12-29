@@ -113,7 +113,7 @@ id
 
 ## Complete the last word
 
-With `prefix: true`, only the final word can be incomplete. `typing_paths` keeps original lowercased prefixes through stemming. Other paths use normal analysis. A single final letter is ignored. Even with `all`, *river r* searches for *river* alone, while *r* by itself matches nothing.
+With `prefix: true`, only the final word can be incomplete. `typing_paths` keeps original lowercased prefixes through stemming. Other paths use normal analysis. One letter is enough if it is the whole query. After a longer word, a single letter is left out until the next one is typed, so *river t* gives the same results as *river*, also with `all`.
 
 <!-- example prefix -->
 
