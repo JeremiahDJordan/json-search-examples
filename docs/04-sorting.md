@@ -92,7 +92,7 @@ If you monitor range reads, `RoundTripsPerReadHistogram` excludes sorted JSON pa
 
 ## Count matches
 
-Omit `sort` when counting. A path sort is accepted and leaves the total unchanged. Text and vector sorts are refused even with `LIMIT`. A count reads all matching rows.
+Omit `sort` when counting. A path sort is accepted and leaves the total unchanged. Text and vector sorts are refused even with `LIMIT`. At `LOCAL_QUORUM` or higher, or with a `LIMIT` or path sort, a count reads all matching rows. At `ONE` or `LOCAL_ONE` without a sort or limit, Cassandra can [count from the index](07-recipes.md#count-from-the-index).
 
 <!-- example countwalk -->
 

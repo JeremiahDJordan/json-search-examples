@@ -89,6 +89,7 @@
   "attrmatch": "id\n3",
   "uuidtyped": "id\n1",
   "uuidstring": "id\n2",
+  "countindex": "count\n5",
   "filters": [
     "1",
     "1, 3",

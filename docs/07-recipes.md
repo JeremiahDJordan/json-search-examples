@@ -20,6 +20,37 @@ count
 
 <!-- end -->
 
+### Count from the index
+
+At `ONE` or `LOCAL_ONE`, `SELECT count(*)` with only `expr(...)` can count directly from the JSON index instead of reading every matching row. One replica counts each token range, so a recent write that replica does not have yet can be missing. The first counts after writes or flushes can read rows and take longer while the index compares versions across memtables and SSTables. Turn on query tracing (`TRACING ON` in `cqlsh`, or driver tracing) to see whether a count read from the index lists or why it fell back to reading rows.
+
+| | Counted from the index | Reads rows |
+|---|---|---|
+| Filter | Equality with a single value, ranges, `$in`, `$exists`, `$size`, `$elemMatch`, and AND, OR and NOT of them | Equality with a whole array or object, `$geoWithin`, `_id` |
+| Text | `$match` with words, prefixes, word patterns and typing errors, and `$like` without a wildcard | `$phrase`, `$fuzzy` and `$like` with a wildcard |
+| Query | Only `expr(...)` in `WHERE`, at `ONE` or `LOCAL_ONE` | A `sort`, a `LIMIT`, a partition or token range, or a higher consistency level |
+| Table | A simple primary key and no TTL | Clustering columns, masked columns or a default TTL |
+
+A TTL on any column of a single row is enough to make a replica read rows, also after it has expired, until a compaction has dropped it.
+
+Set consistency to `LOCAL_ONE` (for example `CONSISTENCY LOCAL_ONE;` in `cqlsh` or `ConsistencyLevel.LOCAL_ONE` in the driver) to count matching books from the index.
+
+<!-- example countindex -->
+
+```cql
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"walk","price":{"$lte":25}}}');
+```
+
+```text
+count
+5
+```
+
+<!-- end -->
+
+The [example shop](../apps/store/README.md#cost-of-a-page) runs each filter group’s counts concurrently with a short deadline and falls back to a capped key read when a count is slow.
+
 The expression has no `aggs` option. For a few known buckets, issue one filtered count per bucket with bounded concurrency. For a small result set, page through all qualifying rows once. Count each tag at most once per book. Counting only the first results would understate the totals.
 
 <!-- example facets.py -->

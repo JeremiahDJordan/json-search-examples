@@ -58,7 +58,8 @@ def run(session):
     out['start.cql'] = formatted(list(session.execute(first)))
     for label, query in queries.items():
         is_vector = 'ANN OF' in query or '$vector' in query
-        stmt = SimpleStatement(query, consistency_level=ConsistencyLevel.LOCAL_ONE) if is_vector else query
+        use_local_one = is_vector or label == 'countindex'
+        stmt = SimpleStatement(query, consistency_level=ConsistencyLevel.LOCAL_ONE) if use_local_one else query
         try:
             result = session.execute(stmt)
             rows = list(result)
@@ -448,6 +449,39 @@ def run(session):
     finally:
         for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids'):
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
+    # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters
+    count_queries = [
+        # Covered by index counting
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":\"walk\"}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":\"walk\",\"price\":{\"$lte\":25}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"sale\":{\"$exists\":true}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":{\"$size\":2}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":{\"$in\":[\"river\",\"night\"]}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":\"trail\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"trai\",\"prefix\":true}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"summary\":{\"$match\":{\"like\":\"%light%\"}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"%\"}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"rivver\",\"fuzzy\":{}}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$or\":[{\"price\":12},{\"price\":24}]}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"tags\":\"walk\"}}}')",
+        "SELECT count(*) FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":41}}}}')",
+        # Still reads rows
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$like\":\"River %\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":\"river trails\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"location\":{\"$geoWithin\":{\"circle\":{\"center\":{\"lat\":52.37,\"lon\":4.9},\"radius\":2000}}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":[\"walk\",\"river\"]}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"edition\":{\"year\":2025,\"pages\":96}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"_id\":{\"$in\":[1,2,3]}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":\"walk\"}}') LIMIT 2",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":\"walk\"},\"sort\":{\"price\":1}}')",
+        "SELECT count(*) FROM guide.shelf WHERE expr(by_shelf, '{\"filter\":{\"tags\":\"walk\"}}')",
+    ]
+    for cql in count_queries:
+        one = session.execute(SimpleStatement(cql, consistency_level=ConsistencyLevel.LOCAL_ONE)).one().count
+        quorum = session.execute(SimpleStatement(cql, consistency_level=ConsistencyLevel.LOCAL_QUORUM)).one().count
+        assert one == quorum, (cql, one, quorum)
     for name in ('words', 'sort', 'nearest', 'tenant'):
         cl = ConsistencyLevel.LOCAL_ONE if name == 'nearest' else ConsistencyLevel.LOCAL_QUORUM
         page = session.execute(SimpleStatement(queries[name], consistency_level=cl, fetch_size=1))
@@ -487,6 +521,11 @@ def run(session):
             rows = list(session.execute(query))
             if query.startswith('SELECT'):
                 results.append(formatted(rows))
+            elif 'USING TTL' in query:
+                ttl_count = "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":\"Loan Copy\"}}')"
+                one = session.execute(SimpleStatement(ttl_count, consistency_level=ConsistencyLevel.LOCAL_ONE)).one().count
+                quorum = session.execute(SimpleStatement(ttl_count, consistency_level=ConsistencyLevel.LOCAL_QUORUM)).one().count
+                assert one == quorum == 1, (one, quorum)
         out[name] = '\n\n'.join(results)
     return out
 

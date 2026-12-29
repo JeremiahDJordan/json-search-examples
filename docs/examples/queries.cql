@@ -323,3 +323,7 @@ WHERE expr(by_ref, '{"filter":{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440
 -- uuidstring
 SELECT id FROM guide.refs
 WHERE expr(by_ref, '{"filter":{"ref":"550e8400-e29b-41d4-a716-446655440000"}}');
+
+-- countindex
+SELECT count(*) FROM guide.books
+WHERE expr(by_book, '{"filter":{"tags":"walk","price":{"$lte":25}}}');

@@ -123,6 +123,8 @@ Set ONE, LOCAL_ONE, QUORUM, LOCAL_QUORUM or ALL in the driver. With three local 
 
 Vector searches (`ORDER BY ... ANN OF` and `$vector`) are an exception. They read one replica (`ONE` or `LOCAL_ONE`). A higher level such as `LOCAL_QUORUM` is lowered to one replica with a warning to the client, and `SERIAL` and `LOCAL_SERIAL` are refused. When a replica fails, another one is asked. Right after a write, a vector search can still miss the change, because it asks only one replica, which may not have it yet. A read by key at `LOCAL_QUORUM` shows it.
 
+`SELECT count(*)` with only `expr(...)` can [count from the index](07-recipes.md#count-from-the-index) at `ONE` and `LOCAL_ONE` (one replica per token range). Set `-Dcassandra.index.json.count_from_lists=false` to turn index counting off (it is on by default). Per-index metrics `CountedFromLists` and `CountedByReading` record the two paths, and query tracing shows why a count read rows.
+
 Edits replace the text cell. Reads recheck candidates. A deleted or expired document stops matching. Expiring only the vector removes it from vector rankings. On clustered tables, a batch deleting a range or partition and writing inside it needs a later timestamp on the write.
 
 Reserve ID 37. These results follow the five reads in order.
