@@ -101,7 +101,7 @@ The examples use `NetworkTopologyStrategy` with replication factor 3 and `LOCAL_
 
 ## Build the server
 
-By default, `./examples build` fetches the tip of the [json-search development branch](https://github.com/JeremiahDJordan/cassandra/tree/json-search). This is a development build. Stock Cassandra lacks the JSON index.
+By default, `./examples build` fetches the tip of the [poc/cep57-sai-json development branch](https://github.com/JeremiahDJordan/cassandra/tree/poc/cep57-sai-json). This is a development build. Stock Cassandra lacks the JSON index.
 
 The script prints the commit and fetches a shallow copy into a temporary directory under `dist/`. The [builder](cluster/Containerfile.source) runs `ant jar` on JDK 11 and saves the server files in `dist/server/`. It uses public repositories and keeps a Maven download cache between builds. Git ignores `dist/`. The script keeps all images local.
 

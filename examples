@@ -82,7 +82,7 @@ build_image() {
 
 server() (
     local repo=${SERVER_REPO:-https://github.com/JeremiahDJordan/cassandra.git}
-    local ref=${SERVER_BRANCH:-json-search} commit stage
+    local ref=${SERVER_BRANCH:-poc/cep57-sai-json} commit stage
     local options=()
     if [[ -e .git ]] && command -v git >/dev/null; then cluster/check-dist.sh; fi
     if [[ ${REBUILD_SERVER:-0} == 1 ]]; then
