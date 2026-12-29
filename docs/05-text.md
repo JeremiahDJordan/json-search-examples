@@ -1,6 +1,6 @@
 # Search for words
 
-One analyzer pair applies to all [text paths](02-index.md#choose-options). The default `standard` splits and lowercases text. The catalog uses `english`, which removes common words and reduces related forms to a stem. Here *TRAIL* finds both titles containing *Trails*. See [analyzer choices](09-reference.md#analyzers).
+`index_analyzer` and `query_analyzer` apply to all [text paths](02-index.md#choose-options) by default, and individual paths can set their own with a dot and the path name, such as `index_analyzer.tags`. The default `standard` splits and lowercases text. The catalog uses `english`, which removes common words and reduces related forms to a stem. Here *TRAIL* finds both titles containing *Trails*. Every path in `text_paths` can also be sorted and compared as a whole value. See [analyzer choices](09-reference.md#analyzers).
 
 <!-- example stem -->
 
@@ -49,6 +49,22 @@ WHERE expr(by_book, '{"filter":{"title":{"$match":"trails river"}}}');
 ```text
 id
 1
+```
+
+<!-- end -->
+
+Wrap `$match` in `$not` or `$nor` to exclude documents with those words. Negated word filters also return documents that omit the path or have no string there. See [negation](03-filters.md#missing-null-and-negation).
+
+<!-- example negative -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$match":"river"}}}}');
+```
+
+```text
+id
+2
 ```
 
 <!-- end -->
@@ -102,6 +118,24 @@ Set `matchCriteria` to `all` to require every analyzed word. Both `$match` and `
 ```cql
 SELECT id FROM guide.books
 WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"walk river","matchCriteria":"all"}}}') LIMIT 5;
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+A single `$match` or `$search` can span paths with different analyzers. Cassandra cuts the query text with each path’s analyzer. With `all` words, a document needs each word of the query on at least one of the paths in the form produced by that path’s analyzer. If one path’s analyzer leaves out a word, such as a stop word in `english`, that word is not required for `all` words unless that analyzer leaves out every word of the query.
+
+On the [items table](02-index.md#choose-options), `title` uses `english` and `tags` uses `whitespace`. Searching both for `the run trail-10` drops the stop word `the`, stems `run` to match *Running Shoes* in `title` and keeps `trail-10` whole in `tags`.
+
+<!-- example mixedanalyzers -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"title,tags":{"$match":"the run trail-10"}}}');
 ```
 
 ```text

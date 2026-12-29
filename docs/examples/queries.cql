@@ -137,7 +137,8 @@ SELECT id FROM guide.shelf WHERE expr(by_shelf, '{}');
 SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":{"$match":"river"}}}');
 
 -- negative
-SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"$not":{"title":{"$match":"river"}}}}');
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$match":"river"}}}}');
 
 -- dollar
 INSERT INTO guide.books (id,doc) VALUES (99,'{"$price":1}');
@@ -277,3 +278,15 @@ ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'rerank_k': 2};
 -- pruning
 SELECT id FROM guide.books WHERE expr(by_book, '{}')
 ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'use_pruning': false};
+
+-- pathanalyzer
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"tags":{"$match":"trail-10"}}}');
+
+-- norwords
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"$nor":[{"title":{"$match":"shoe"}},{"tags":{"$match":"gore-tex"}}]},"sort":{"title":1}}');
+
+-- mixedanalyzers
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"title,tags":{"$match":"the run trail-10"}}}');

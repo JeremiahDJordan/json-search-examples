@@ -13,7 +13,6 @@ fixes = {
     'aggregates': 'Use CQL count(*) with a filter for each bucket.',
     'nopartition': 'Bind the complete partition key outside expr.',
     'invalidpath': 'Search an analyzed path or recreate the index with it in text_paths.',
-    'negative': 'Use a positive word condition.',
     'dollar': 'Rename that field before writing.',
     'limit': 'Add LIMIT to the SELECT. Use a filter alone to count.',
     'annlimit': 'Set a CQL LIMIT from 1 to 1,000.',

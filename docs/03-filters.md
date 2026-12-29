@@ -70,7 +70,7 @@ id
 
 <!-- end -->
 
-Put `$not` around a filter. It swaps AND and OR and negates each test. Negating `$eq`, `$in`, `$all`, `$size` or `$like` accepts missing fields and values of an incompatible type. In particular, `$ne` and `$nin` include absent fields. Negating `$gt` produces `$lte`. Both require the same type as the bound, excluding null and missing values. Only book 2 qualifies here.
+Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both negate `$eq`, `$in`, `$all`, `$size`, `$like` and `$match`, and those negated tests also find documents that omit the field or hold a value of another type, including documents without text at a `$match` path. In particular, `$ne` and `$nin` include absent fields. Negating a range such as `$gt` produces `$lte`, which still requires a value of the bound’s type at the path, excluding null and missing values. Only book 2 qualifies here.
 
 <!-- example nofield -->
 
@@ -86,7 +86,24 @@ id
 
 <!-- end -->
 
-You cannot negate `$match` or `$fuzzy`. Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected.
+On the [items table](02-index.md#choose-options), `$nor` around two `$match` conditions returns item 2 and item 4, even though item 4 has no `tags` field.
+
+<!-- example norwords -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"$nor":[{"title":{"$match":"shoe"}},{"tags":{"$match":"gore-tex"}}]},"sort":{"title":1}}');
+```
+
+```text
+id
+4
+2
+```
+
+<!-- end -->
+
+You cannot negate `$fuzzy`. Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected.
 
 ## Arrays and objects
 

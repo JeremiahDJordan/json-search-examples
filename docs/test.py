@@ -145,6 +145,30 @@ def run(session):
     assert out['filtered'] == out['jsonvector']
     assert out['nearest'] == out['binary']
     assert out['nearest'] == out['pruning']
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$match":"TRAIL-10"}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"title":"Running Shoes"}}\')')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"sort":{"title":1}}\')')] == [4, 1, 2, 3]
+    assert session.execute(
+        'SELECT count(*) FROM guide.items WHERE expr(by_item, \'{"filter":{"$nor":[]}}\')').one().count == 4
+    assert session.execute(
+        'SELECT count(*) FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"title":{"$match":"the and"}}}}\')').one().count == 4
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"sale":{"$gt":20}}]}}\')')] == [2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"sort":{"$search":{"path":["title","tags"],"query":"the run trail-10","matchCriteria":"all"}}}\') LIMIT 3')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"title,tags":{"$match":"the and"}}}\')')] == []
+    for bad in ('{"filter":{"$not":{"title":{"$fuzzy":"River"}}}}',
+                '{"filter":{"$nor":[{"title":{"$fuzzy":"River"}}]}}'):
+        try:
+            session.execute(f"SELECT id FROM guide.books WHERE expr(by_book, '{bad}')")
+        except InvalidRequest as error:
+            assert "can't be negated" in str(error), error
+        else:
+            raise AssertionError(f'accepted negated fuzzy: {bad}')
     for name in ('words', 'sort', 'nearest', 'tenant'):
         cl = ConsistencyLevel.LOCAL_ONE if name == 'nearest' else ConsistencyLevel.LOCAL_QUORUM
         page = session.execute(SimpleStatement(queries[name], consistency_level=cl, fetch_size=1))

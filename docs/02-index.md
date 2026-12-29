@@ -43,13 +43,61 @@ Use comma-separated paths such as `edition.year`. Spaces around entries are trim
 
 | Option and example | Default | What you pay for |
 |---|---|---|
-| `text_paths` · `title,summary` | None | For `$match` and ranked search, index words from strings and direct string array elements only. Adds analysis, memory and disk use. |
-| `index_analyzer` · `english` | `standard` | Split strings into words on write. English also removes common words and reduces words to stems. Requires text paths. |
-| `query_analyzer` · `english` | The index analyzer | Analyze input at read time. Set the index analyzer explicitly first. Different rules can lose matches. |
-| `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths. Adds a second field per path unless the index analyzer is already `standard`. |
+| `text_paths` · `title,summary` | None | For `$match` and ranked search, index words from strings and direct string array elements only. Paths in `text_paths` can also be sorted and compared as whole values. Adds analysis, memory and disk use. |
+| `index_analyzer` · `english` | `standard` | Default analyzer that splits strings into words on write for all text paths. English also removes common words and reduces words to stems. Add a dot and a path, such as `index_analyzer.tags`, to set one path’s own analyzer. Requires text paths. |
+| `query_analyzer` · `english` | The index analyzer | Default analyzer for read-time input. Add a dot and a path, such as `query_analyzer.tags`, for one path. A path with its own `index_analyzer` ignores the default `query_analyzer` unless it also has its own. Requires `index_analyzer` (or that path’s `index_analyzer`). Different rules can lose matches. |
+| `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths. Adds a second field per path unless that path’s index analyzer is already `standard`. |
 | `pattern_paths` · `title` | None | For leading wildcards in `$like`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
 | `vector_column` · `embedding` | The only regular float vector | Choose a column for `$vector` if several exist. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
 | `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
+
+Give a single path its own analyzer when codes or tags must not be stemmed or split at a dash beside ordinary text. In [analyzers.cql](examples/analyzers.cql), `title` uses `english` while `tags` uses `whitespace`.
+
+<!-- example analyzers.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.items (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_item ON guide.items (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {
+    'text_paths':'title,tags',
+    'index_analyzer':'english',
+    'index_analyzer.tags':'whitespace'
+};
+
+INSERT INTO guide.items (id,doc) VALUES
+(1,'{"title":"Running Shoes","tags":["trail-10","gore-tex"]}');
+
+INSERT INTO guide.items (id,doc) VALUES
+(2,'{"title":"Trail Socks","tags":["trail-20","merino"]}');
+
+INSERT INTO guide.items (id,doc) VALUES
+(3,'{"title":"Waterproof Jacket","tags":["gore-tex","rain-shell"]}');
+
+INSERT INTO guide.items (id,doc) VALUES
+(4,'{"title":"Camp Mug"}');
+```
+
+<!-- end -->
+
+Searching `tags` for `trail-10` keeps the dash intact and skips item 2’s `trail-20`.
+
+<!-- example pathanalyzer -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"tags":{"$match":"trail-10"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
 
 Cassandra counts JSON indexes and storage-attached indexes together, both per table (`sai_indexes_per_table`) and across all keyspaces (`sai_indexes_total`). Each has a `_warn_threshold` and a `_fail_threshold`. The `books` table counts twice, once for `by_book` and once for `by_embedding`. Allow for a third index during a replacement.
 

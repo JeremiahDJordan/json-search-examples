@@ -26,7 +26,7 @@ expression = { [v: 1], [filter: filter], [sort: order], [candidates: integer] }
 filter     = { zero or more members }
 member     = path: literal | path: { one or more tests }
            | paths: { $match: words }
-           | $and: array of filters | $or: array of filters | $not: filter
+           | $and: array of filters | $or: array of filters | $nor: array of filters | $not: filter
 test       = operator: operand
 order      = {} | { path: 1 or -1 } | { text-path: string }
            | { $search: search } | { $vector: vector }
@@ -38,7 +38,7 @@ edits      = { [maxEdits: integer], [prefixLength: integer] }
 vector     = array of numbers | { $binary: base64 string }
 ```
 
-Empty or omitted filters and empty conjunctions accept every valid document. Empty disjunctions accept none. An empty or omitted sort leaves ordering to the CQL statement. Only a `$vector` sort allows `candidates`. Separate `$match` paths with commas.
+Empty or omitted filters, empty conjunctions and empty `$nor` arrays accept every valid document. Empty disjunctions accept none. An empty or omitted sort leaves ordering to the CQL statement. Only a `$vector` sort allows `candidates`. Separate `$match` paths with commas.
 
 ## Vector order in CQL
 
@@ -65,10 +65,10 @@ Use a literal, a named marker or [a positional marker](06-vectors.md#choose-cand
 | `$in`, `$nin` | Array of alternatives. Match any or none. |
 | `$all`, `$size` | Nonempty array of required values, or an exact nonnegative array length. |
 | `$exists` | Boolean. Null counts as present. |
-| `$and`, `$or`, `$not` | All filters, any filter, or one inverted filter. Negating a range reverses its comparison. |
+| `$and`, `$or`, `$nor`, `$not` | All filters, any filter, none of the filters, or one inverted filter. Negating a range reverses its comparison and still requires a value of that type. |
 | `$like`, `$escape` | Whole-string wildcard pattern and optional one-character escape. |
 | `$fuzzy` | Whole string, or an object with `value` and optional edit settings. Cannot be negated. |
-| `$match` | Analyzed words. Defaults to all. Must be the only operator in its object. Cannot be negated. |
+| `$match` | Analyzed words. Defaults to all. Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
 | `$search` | Sort by word score. Defaults to any. |
 | `$vector` | Sort by similarity to the supplied vector. |
 
@@ -83,7 +83,11 @@ See [worked filters](03-filters.md), [all index options and defaults](02-index.m
 
 ## Analyzers
 
-Both analyzer options apply across the index. Built-ins include `standard`, `simple`, `whitespace`, `stop`, `lowercase`, `keyword`, `english`, `french`, `german` and `cjk`. A custom JSON string accepts `tokenizer`, `filters` and `charFilters`. For lowercase words without accents use `{"tokenizer":{"name":"standard"},"filters":[{"name":"lowercase"},{"name":"asciifolding"}]}`.
+`index_analyzer` and `query_analyzer` apply to all `text_paths`. Set a path’s own analyzer with a dot and the path name, such as `'index_analyzer.tags': 'whitespace'` or `'query_analyzer.body': 'english'`. The path must be in `text_paths`. A path with its own `index_analyzer` uses it for queries too unless it also sets its own `query_analyzer`, and does not inherit the index-wide `query_analyzer`. All `text_paths` can also be sorted and compared as whole values.
+
+When one `$match` or `$search` spans paths with different query analyzers, Cassandra cuts the query with each path’s analyzer. Under `matchCriteria: "all"`, a document needs each word on at least one path in that path’s analyzed form. A word that one path’s analyzer leaves out, such as a stop word, is not required unless that analyzer leaves out every word of the query.
+
+Built-ins include `standard`, `simple`, `whitespace`, `stop`, `lowercase`, `keyword`, `english`, `french`, `german` and `cjk`. A custom JSON string accepts `tokenizer`, `filters` and `charFilters`. For lowercase words without accents use `{"tokenizer":{"name":"standard"},"filters":[{"name":"lowercase"},{"name":"asciifolding"}]}`.
 
 ## Limits and defaults
 
@@ -175,7 +179,6 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 | `This release does not support aggregations, at path 'aggs'` | Use CQL count(*) with a filter for each bucket. |
 | `A query on the JSON index of a table with clustering columns has to name its partitions, with = or IN for each column of the partition key` | Bind the complete partition key outside expr. |
 | `No index analyzes the path 'tags', at path 'filter.tags.$match'` | Search an analyzed path or recreate the index with it in text_paths. |
-| `$match can't be negated, at path 'filter.$not.title.$match'` | Use a positive word condition. |
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
 | `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
 | `SAI based ORDER BY clause requires a LIMIT that is not greater than 1000. LIMIT was NO LIMIT` | Set a CQL LIMIT from 1 to 1,000. |

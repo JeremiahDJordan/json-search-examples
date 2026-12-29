@@ -36,7 +36,7 @@
   "aggregates": "This release does not support aggregations, at path 'aggs'",
   "nopartition": "A query on the JSON index of a table with clustering columns has to name its partitions, with = or IN for each column of the partition key",
   "invalidpath": "No index analyzes the path 'tags', at path 'filter.tags.$match'",
-  "negative": "$match can't be negated, at path 'filter.$not.title.$match'",
+  "negative": "id\n2",
   "dollar": "Invalid document in column doc: Member name that starts with $ at the root",
   "limit": "A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is",
   "badvector": "$vector has 2 numbers, but the vectors in column embedding have 3",
@@ -78,6 +78,9 @@
   "twoorders": "The query has two orders: \"sort\" in the expression, and ORDER BY",
   "rerank": "Invalid rerank_k value 2 greater than 0 and less than limit 3",
   "pruning": "id\n1\n4\n10",
+  "pathanalyzer": "id\n1",
+  "norwords": "id\n4\n2",
+  "mixedanalyzers": "id\n1",
   "filters": [
     "1",
     "1, 3",
