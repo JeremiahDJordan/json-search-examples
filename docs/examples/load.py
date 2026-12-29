@@ -49,7 +49,8 @@ def statements(name):
 
 
 def load(session):
-    setup = statements("start.cql")[:-1] + statements("tenant.cql") + statements("analyzers.cql")
+    setup = (statements("start.cql")[:-1] + statements("tenant.cql") +
+             statements("analyzers.cql") + statements("attrs.cql") + statements("types.cql"))
     dc = os.getenv("CASSANDRA_LOCAL_DC", "datacenter1")
     rf = int(os.getenv("REPLICATION_FACTOR", "1"))
     if not re.fullmatch(r"[A-Za-z0-9_-]+", dc) or rf < 1:

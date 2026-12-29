@@ -22,7 +22,7 @@ id
 
 ## Missing values and ties
 
-Ascending order runs from missing through null, numbers, strings, objects, arrays, booleans and dates. Descending reverses those groups. Objects tie with other objects and arrays tie with other arrays. Sort on a specific scalar path for a meaningful order. String sorting uses only the first 256 UTF-8 bytes.
+Ascending order runs from missing through null, numbers, strings, objects, arrays, UUIDs, object ids, booleans and dates. Descending reverses those groups. Objects tie with other objects and arrays tie with other arrays. Sort on a specific scalar path for a meaningful order. String sorting uses only the first 256 UTF-8 bytes.
 
 For the first three books, the sale price is absent on 3, null on 1 and 15 on 2.
 

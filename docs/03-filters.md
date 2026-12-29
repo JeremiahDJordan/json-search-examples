@@ -194,7 +194,67 @@ No rows
 
 - Numbers compare by value. 12 equals 12.0. Signed 64-bit integers stay exact, other numbers round to double precision. Store money in integer cents.
 - Strings, including `"12"`, compare by UTF-8 bytes with case preserved.
-- False precedes true. [Dates](09-reference.md#special-fields) use epoch milliseconds.
-- Ranges require the same type on both sides. Null, arrays and objects cannot be bounds.
+- False precedes true. Ranges find only values of the bound’s type. Null, arrays and objects cannot be bounds.
+
+## Dates, UUIDs and object ids
+
+Single-member extended values `$date` (integer epoch milliseconds), `$uuid` (hyphenated 36-character UUID) and `$objectId` (24 hex digits) are types of their own. A plain string with the same text is not equal to any of them, and `$like` and `$fuzzy` match only strings. Hexadecimal letters in `$uuid` and `$objectId` are case-insensitive.
+
+Many JSON clients serialize UUIDs as plain strings. A UUID written as a plain string stays a string, so search for it with a string literal rather than `{"$uuid": "..."}`. In [types.cql](examples/types.cql), row 1 stores a `$uuid` and row 2 stores the same text as a string.
+
+<!-- example types.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.refs (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_ref ON guide.refs (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex';
+
+INSERT INTO guide.refs (id,doc) VALUES
+(1,'{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}}');
+
+INSERT INTO guide.refs (id,doc) VALUES
+(2,'{"ref":"550e8400-e29b-41d4-a716-446655440000"}');
+```
+
+<!-- end -->
+
+Searching with `$uuid` finds only row 1, and searching with a string finds only row 2.
+
+<!-- example uuidtyped -->
+
+```cql
+SELECT id FROM guide.refs
+WHERE expr(by_ref, '{"filter":{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+<!-- example uuidstring -->
+
+```cql
+SELECT id FROM guide.refs
+WHERE expr(by_ref, '{"filter":{"ref":"550e8400-e29b-41d4-a716-446655440000"}}');
+```
+
+```text
+id
+2
+```
+
+<!-- end -->
+
+In ascending sort order, values run from missing through null, numbers, strings, objects, arrays, UUIDs, object ids, booleans and dates. UUIDs (16 bytes) and object ids (12 bytes) sort by their unsigned bytes, which is the same order as their lowercase text. Version-1 UUIDs, such as `timeuuid`, therefore do not sort in time order. Dates sort by epoch milliseconds after booleans.
+
+A range (`$gt`, `$gte`, `$lt`, `$lte`), whether bare or inside `$elemMatch`, finds only values of the bound’s type. Inside `$elemMatch`, two bounds of different types are refused with `The bounds have different types`. Outside `$elemMatch`, two bounds on one path act as separate conditions, so bounds of different types match no rows.
+
+For `_id` on a table whose single-column partition key is `uuid` or `timeuuid`, Cassandra still accepts either a plain string or `{"$uuid": "..."}`.
 
 See [special fields and limits](09-reference.md) and [word and wildcard searches](05-text.md).

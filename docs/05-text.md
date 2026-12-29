@@ -181,6 +181,58 @@ id
 
 <!-- end -->
 
+## Search object members
+
+Products or documents often carry different member names inside an object, such as product attributes. Put a path ending in `.*`, such as `attributes.*`, in `text_paths` to index the words of every direct string and string-array member of that object in one analyzed field, however many distinct member names appear across the table.
+
+<!-- example attrs.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.specs (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_spec ON guide.specs (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {
+    'text_paths':'attributes.*',
+    'index_analyzer':'english'
+};
+
+INSERT INTO guide.specs (id,doc) VALUES
+(1,'{"attributes":{"fabric":"waterproof mesh","sole":"rubber"}}');
+
+INSERT INTO guide.specs (id,doc) VALUES
+(2,'{"attributes":{"yarn":"merino wool","weight":"light"}}');
+
+INSERT INTO guide.specs (id,doc) VALUES
+(3,'{"attributes":{"shell":"waterproof nylon","seams":"taped"}}');
+```
+
+<!-- end -->
+
+In a search, name one concrete member such as `attributes.shell`, never `attributes.*` or `*`. Word matches, phrases, word patterns (including `"%"`), prefix searches, fuzzy searches, ranked `$search` and negation all work on the named member without crossing into sibling members. Row 1 has *waterproof* in `attributes.fabric`, so searching `attributes.shell` returns only row 3.
+
+<!-- example attrmatch -->
+
+```cql
+SELECT id FROM guide.specs
+WHERE expr(by_spec, '{"filter":{"attributes.shell":{"$match":"waterproof"}}}');
+```
+
+```text
+id
+3
+```
+
+<!-- end -->
+
+Ranked scores under `attributes.*` use the combined length of all members in that field together. If a specific member, such as `attributes.code`, is also listed by itself in `text_paths`, that member gets its own field, analyzer and field length, and its words are omitted from `attributes.*`.
+
+A wildcard is allowed only after a dot at the end of a path (`attributes.*`, `a.b.*`), never `*` alone, `a.*.b` or `a.*.*`. You can list `attributes.*` in `typing_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*` when it is in `text_paths`, but `pattern_paths` refuses wildcards.
+
+In the index, a word and its member name together take at most 1,024 bytes (including a 1-byte separator, so up to 1,023 UTF-8 bytes for ordinary names). Longer words are skipped on write with a warning and rejected in queries. A word pattern (other than `"%"`) or a fuzzy search accepts a member name of up to 499 bytes.
+
 ## Complete the last word
 
 With `prefix: true`, only the final word can be incomplete. `typing_paths` keeps original lowercased prefixes through stemming. Other paths use normal analysis. One letter is enough if it is the whole query. After a longer word, a single letter is left out until the next one is typed, so *river t* gives the same results as *river*, also with `all`.

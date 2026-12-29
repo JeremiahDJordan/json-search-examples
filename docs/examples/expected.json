@@ -86,6 +86,9 @@
   "anyword": "id\n1\n2\n3",
   "elemmatch": "id\n1",
   "allshelves": "tenant | id\nsouth | 36\nnorth | 35\nsouth | 34",
+  "attrmatch": "id\n3",
+  "uuidtyped": "id\n1",
+  "uuidstring": "id\n2",
   "filters": [
     "1",
     "1, 3",

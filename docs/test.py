@@ -212,7 +212,40 @@ def run(session):
     assert session.execute(
         "SELECT count(*) FROM guide.shelf WHERE token(tenant) >= -9223372036854775808 AND expr(by_shelf, '{}')"
     ).one().count == 36
-    # Limits and refusals for phrases, word patterns, $elemMatch, and clustered tables
+    # Wildcard text paths (attributes.*) on guide.specs
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.fabric":{"$match":"waterproof"}}}\')')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$phrase":"waterproof nylon"}}}\')')] == [3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$phrase":{"query":"nylon waterproof","slop":0}}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$match":{"like":"%nyl%"}}}}\')')] == [3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$match":{"like":"%"}}}}\')')] == [3]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"$not":{"attributes.shell":{"$match":{"like":"%"}}}}}\')')) == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$match":{"query":"nyln","fuzzy":{"maxEdits":1}}}}}\')')] == [3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"sort":{"$search":{"path":"attributes.shell","query":"nyl","prefix":true}}}\') LIMIT 3')] == [3]
+    # 499-byte member name works for word pattern and fuzzy; 500-byte name is refused
+    name499 = 'n' * 499
+    name500 = 'n' * 500
+    assert list(session.execute(
+        f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name499}":{{"$match":{{"like":"%x"}}}}}}}}\')')) == []
+    assert list(session.execute(
+        f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name499}":{{"$match":{{"query":"nylon","fuzzy":{{}}}}}}}}}}\')')) == []
+    assert list(session.execute(
+        f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"like":"%"}}}}}}}}\')')) == []
+    # $uuid vs plain string on guide.refs
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$uuid":"550E8400-E29B-41D4-A716-446655440000"}}}\')')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$like":"550e8400%"}}}\')')] == [2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$fuzzy":{"value":"550e8400-e29b-41d4-a716-446655440001","maxEdits":1}}}}\')')] == [2]
+    # Limits and refusals for phrases, word patterns, $elemMatch, clustered tables, wildcard text paths and typed bounds
     for cql, expected_error in [
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":{\"query\":\"river trails\",\"slop\":101}}}}')", '0 to 100'),
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":{\"query\":\"river trails\",\"slop\":-1}}}}')", 'Not an integer of 0 or more'),
@@ -229,6 +262,15 @@ def run(session):
         ("SELECT id FROM guide.shelf WHERE expr(by_shelf, '{}') PER PARTITION LIMIT 1", 'PER PARTITION LIMIT'),
         ("SELECT id FROM guide.shelf WHERE tenant = 'north' AND id = 1 AND expr(by_shelf, '{}')", 'restriction of the clustering columns'),
         ("SELECT id FROM guide.shelf WHERE expr(by_shelf, '{\"filter\":{\"_id\":\"north\"}}')", "can't be used on a table with clustering columns"),
+        ("SELECT id FROM guide.specs WHERE expr(by_spec, '{\"filter\":{\"attributes.*\":{\"$match\":\"waterproof\"}}}')", 'wildcard'),
+        ("SELECT id FROM guide.specs WHERE expr(by_spec, '{\"filter\":{\"attributes.*\":{\"$phrase\":\"waterproof nylon\"}}}')", 'wildcard'),
+        ("SELECT id FROM guide.specs WHERE expr(by_spec, '{\"sort\":{\"$search\":{\"path\":\"attributes.*\",\"query\":\"waterproof\"}}}') LIMIT 3", 'wildcard'),
+        (f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"like":"%x"}}}}}}}}\')', 'can have 499'),
+        (f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"query":"nylon","fuzzy":{{}}}}}}}}}}\')', 'can have 499'),
+        ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"$lt":"z"}}}}\')', 'The bounds have different types'),
+        ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$objectId":"0123456789abcdef01234567"},"$lt":"z"}}}}\')', 'The bounds have different types'),
+        ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"$lt":{"$objectId":"0123456789abcdef01234567"}}}}}\')', 'The bounds have different types'),
+        ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$date":1000},"$lt":2000}}}}\')', 'The bounds have different types'),
     ]:
         try:
             session.execute(cql)
@@ -236,6 +278,176 @@ def run(session):
             assert expected_error in str(error), (cql, error)
         else:
             raise AssertionError(f'accepted invalid query: {cql}')
+    # Extra disposable tables for wildcard option limits, 1024-byte term limit, full type sort order, and uuid _id
+    def wait_schema(table, index=None):
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if index is None:
+                has_obj = bool(list(session.execute(
+                    "SELECT table_name FROM system_schema.tables WHERE keyspace_name = 'guide' AND table_name = %s",
+                    (table,))))
+            else:
+                has_obj = bool(list(session.execute(
+                    "SELECT index_name FROM system_schema.indexes WHERE keyspace_name = 'guide' AND table_name = %s AND index_name = %s",
+                    (table, index))))
+            local = {r.schema_version for r in session.execute('SELECT schema_version FROM system.local')}
+            peers = {r.schema_version for r in session.execute('SELECT schema_version FROM system.peers')}
+            if has_obj and len(local | peers) == 1:
+                return
+            time.sleep(0.2)
+        raise AssertionError(f'Schema did not reach all hosts for guide.{table} ({index})')
+
+    try:
+        session.execute('CREATE TABLE IF NOT EXISTS guide.attr_extra (id int PRIMARY KEY, doc text)')
+        wait_schema('attr_extra')
+        for opts, expected_error in [
+            ("{'text_paths':'*'}", 'wildcard'),
+            ("{'text_paths':'a.*.b'}", 'wildcard'),
+            ("{'text_paths':'a.*.*'}", 'wildcard'),
+            ("{'pattern_paths':'attributes.*'}", 'wildcard'),
+            ("{'text_paths':'a','typing_paths':'a.*'}", 'must be in'),
+        ]:
+            try:
+                session.execute(
+                    f"CREATE CUSTOM INDEX bad_attr ON guide.attr_extra (doc) USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {opts}"
+                )
+            except InvalidRequest as error:
+                assert expected_error in str(error), (opts, error)
+            else:
+                raise AssertionError(f'accepted invalid index options: {opts}')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_attr_extra ON guide.attr_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'attributes.*,attributes.code','typing_paths':'attributes.*',"
+            "'index_analyzer':'english','index_analyzer.attributes.code':'whitespace'}"
+        )
+        wait_schema('attr_extra', 'by_attr_extra')
+        session.execute(
+            "INSERT INTO guide.attr_extra (id, doc) VALUES (1, "
+            "'{\"attributes\":{\"code\":\"Run-1\",\"note\":\"Running Shoes\"}}')"
+        )
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.attr_extra WHERE expr(by_attr_extra, \'{"filter":{"attributes.code":{"$match":"Run-1"}}}\')')] == [1]
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.attr_extra WHERE expr(by_attr_extra, \'{"filter":{"attributes.code":{"$match":"run-1"}}}\')')] == []
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.attr_extra WHERE expr(by_attr_extra, \'{"filter":{"attributes.note":{"$match":{"query":"runni","prefix":true}}}}\')')] == [1]
+
+        session.execute('CREATE TABLE IF NOT EXISTS guide.attr_len (id int PRIMARY KEY, doc text)')
+        wait_schema('attr_len')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_attr_len ON guide.attr_len (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'a.*','index_analyzer':'{\"tokenizer\":{\"name\":\"whitespace\",\"args\":{\"maxTokenLen\":\"2000\"}}}'}"
+        )
+        wait_schema('attr_len', 'by_attr_len')
+        mname = 'n' * 100
+        fits_word = 'x' * (1024 - 101)
+        long_word = fits_word + 'x'
+        res_fits = session.execute(
+            'INSERT INTO guide.attr_len (id, doc) VALUES (1, %s)',
+            (json.dumps({'a': {mname: fits_word}}),)
+        )
+        assert not (res_fits.response_future.warnings or []), res_fits.response_future.warnings
+        res_long = session.execute(
+            'INSERT INTO guide.attr_len (id, doc) VALUES (2, %s)',
+            (json.dumps({'a': {mname: long_word}}),)
+        )
+        assert any('over the max term size' in w for w in (res_long.response_future.warnings or [])), res_long.response_future.warnings
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.attr_len WHERE expr(by_attr_len, %s)',
+            (json.dumps({'filter': {f'a.{mname}': {'$match': fits_word}}}),))] == [1]
+        try:
+            session.execute(
+                'SELECT id FROM guide.attr_len WHERE expr(by_attr_len, %s)',
+                (json.dumps({'filter': {f'a.{mname}': {'$match': long_word}}}),))
+        except InvalidRequest as error:
+            assert 'more than 1024 bytes' in str(error), error
+        else:
+            raise AssertionError('accepted member+word over 1024 bytes in query')
+
+        session.execute('CREATE TABLE IF NOT EXISTS guide.type_order (id int PRIMARY KEY, doc text)')
+        wait_schema('type_order')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_type_order ON guide.type_order (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex'"
+        )
+        wait_schema('type_order', 'by_type_order')
+        # v1 UUIDs: later timestamp with smaller time_low sorts before earlier timestamp
+        v1_later = '00000001-0001-11ef-8000-000000000000'
+        v1_earlier = 'ffffffff-0000-11ef-8000-000000000000'
+        oid1 = '0123456789abcdef01234567'
+        oid2 = '8123456789abcdef01234567'
+        type_docs = [
+            (1, {}),
+            (2, {'v': None}),
+            (3, {'v': 1}),
+            (4, {'v': oid1}),
+            (5, {'v': {'a': 1}}),
+            (6, {'v': [{'$uuid': v1_later}, {'$objectId': oid1}, oid1, {'$date': 1500}]}),
+            (7, {'v': {'$uuid': v1_later}}),
+            (8, {'v': {'$uuid': v1_earlier}}),
+            (9, {'v': {'$objectId': oid1}}),
+            (10, {'v': {'$objectId': oid2}}),
+            (11, {'v': False}),
+            (12, {'v': True}),
+            (13, {'v': {'$date': 1000}}),
+            (14, {'v': {'$date': 2000}}),
+        ]
+        for row_id, doc in type_docs:
+            session.execute('INSERT INTO guide.type_order (id, doc) VALUES (%s, %s)', (row_id, json.dumps(doc)))
+        asc_ids = [r.id for r in session.execute('SELECT id FROM guide.type_order WHERE expr(by_type_order, \'{"sort":{"v":1}}\')')]
+        desc_ids = [r.id for r in session.execute('SELECT id FROM guide.type_order WHERE expr(by_type_order, \'{"sort":{"v":-1}}\')')]
+        assert asc_ids == list(range(1, 15)), asc_ids
+        assert desc_ids == list(range(14, 0, -1)), desc_ids
+        assert sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$objectId': oid1.upper()}}}),))) == [6, 9]
+        assert sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$like': '01234567%'}}}),))) == [4, 6]
+        assert sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$gte': {'$uuid': v1_later}, '$lte': {'$uuid': v1_earlier}}}}),))) == [7, 8]
+        assert sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$gt': {'$objectId': oid1}}}}),))) == [10]
+        assert sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$gte': {'$date': 1000}, '$lt': {'$date': 2000}}}}),))) == [13]
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$elemMatch': {'$gte': {'$uuid': v1_later}, '$lte': {'$uuid': v1_earlier}}}}}),))] == [6]
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$elemMatch': {'$gte': {'$date': 1000}, '$lte': {'$date': 2000}}}}}),))] == [6]
+        # Bare range with bounds of different types is two separate conditions and matches nothing
+        assert list(session.execute(
+            'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
+            (json.dumps({'filter': {'v': {'$gte': {'$uuid': v1_later}, '$lt': 'z'}}}),))) == []
+
+        session.execute('CREATE TABLE IF NOT EXISTS guide.uuid_ids (id uuid PRIMARY KEY, doc text)')
+        wait_schema('uuid_ids')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_uuid_id ON guide.uuid_ids (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex'"
+        )
+        wait_schema('uuid_ids', 'by_uuid_id')
+        uid = '550e8400-e29b-41d4-a716-446655440000'
+        session.execute(
+            f"INSERT INTO guide.uuid_ids (id, doc) VALUES ({uid}, "
+            f"'{{\"ref\":{{\"$uuid\":\"{uid}\"}}}}')"
+        )
+        for id_lit in (uid, {'$uuid': uid}):
+            assert [str(r.id) for r in session.execute(
+                'SELECT id FROM guide.uuid_ids WHERE expr(by_uuid_id, %s)',
+                (json.dumps({'filter': {'_id': id_lit}}),))] == [uid]
+        assert [str(r.id) for r in session.execute(
+            'SELECT id FROM guide.uuid_ids WHERE expr(by_uuid_id, %s)',
+            (json.dumps({'filter': {'_id': uid, 'ref': uid}}),))] == []
+    finally:
+        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids'):
+            session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
     for name in ('words', 'sort', 'nearest', 'tenant'):
         cl = ConsistencyLevel.LOCAL_ONE if name == 'nearest' else ConsistencyLevel.LOCAL_QUORUM
         page = session.execute(SimpleStatement(queries[name], consistency_level=cl, fetch_size=1))

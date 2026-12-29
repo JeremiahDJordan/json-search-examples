@@ -311,3 +311,15 @@ WHERE expr(by_item, '{"filter":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}}');
 -- allshelves
 SELECT tenant,id FROM guide.shelf
 WHERE expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;
+
+-- attrmatch
+SELECT id FROM guide.specs
+WHERE expr(by_spec, '{"filter":{"attributes.shell":{"$match":"waterproof"}}}');
+
+-- uuidtyped
+SELECT id FROM guide.refs
+WHERE expr(by_ref, '{"filter":{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}}}');
+
+-- uuidstring
+SELECT id FROM guide.refs
+WHERE expr(by_ref, '{"filter":{"ref":"550e8400-e29b-41d4-a716-446655440000"}}');
