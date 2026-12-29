@@ -1,6 +1,8 @@
 """HTTP behavior against a fresh, disposable catalog on the configured test node."""
 
+import json
 import sys
+import threading
 import time
 import uuid
 from contextlib import contextmanager
@@ -20,11 +22,14 @@ import pytest
 from store import INSTALL
 
 try:
+    import numpy as np
     from cassandra import ConsistencyLevel
     from cassandra.cluster import NoHostAvailable
     from fastapi.testclient import TestClient
 
+    import store.search as search_mod
     from app import OFFLINE, connect, create_app, make_cluster
+    from store.data import CATALOG
 except (ImportError, RuntimeError):
     pytest.exit(INSTALL, returncode=2)
 except SystemExit as error:
@@ -84,12 +89,35 @@ def count(data, key, value):
     return next(o["count"] for o in data["facets"][key] if o["value"] == value)
 
 
+def catalog_docs():
+    with np.load(CATALOG) as archive:
+        return [json.loads(str(doc)) for doc in archive["documents"]]
+
+
 def test_filters_and_counts(shops):
     first, _, _ = shops
-    root = search(first)
-    assert count(root, "category", "packs") == "100+"
-    assert all("count" not in option for option in root["facets"]["brand"])
-    for option in root["facets"]["rating"]:
+    docs = catalog_docs()
+    assert first.app.state.statements["count"].consistency_level == ConsistencyLevel.LOCAL_ONE
+    assert first.app.state.statements["count_capped"].consistency_level is None
+    root = search(first, groups="category,in_stock,price,rating,brand,color")
+    assert all(t["cql"] == search_mod.STATEMENTS["count"] for t in root["trace"] if t["name"] == "count")
+    assert any(t["name"] == "count" for t in root["trace"])
+    for opt in root["facets"]["category"]:
+        expected = sum(1 for d in docs if d["category"] == opt["value"])
+        assert opt["count"] == str(expected) and expected > 100
+    assert count(root, "in_stock", True) == str(sum(1 for d in docs if d["in_stock"]))
+    for label, (low, high) in search_mod.BANDS.items():
+        expected = sum(1 for d in docs if (low is None or d["price"] >= low) and (high is None or d["price"] < high))
+        assert count(root, "price", label) == str(expected)
+    for opt in root["facets"]["rating"]:
+        assert opt["count"] == str(sum(1 for d in docs if d["rating"] >= opt["value"]))
+    for opt in root["facets"]["brand"]:
+        assert opt["count"] == str(sum(1 for d in docs if d["brand"] == opt["value"]))
+    for opt in root["facets"]["color"]:
+        assert opt["count"] == str(sum(1 for d in docs if opt["value"] in d["colors"]))
+    default_root = search(first)
+    assert all("count" not in option for option in default_root["facets"]["brand"])
+    for option in default_root["facets"]["rating"]:
         # A browser writes 4.0 as 4.
         assert search(first, rating=f"{option['value']:g}")["products"]
     choices = dict(category="outerwear", size="M", color="pine", brand="Kestrel Craft")
@@ -103,6 +131,61 @@ def test_filters_and_counts(shops):
     packs = search(first, category="packs", color="pine", brand="Kestrel Craft", page_size=48)
     assert packs["products"] and not packs["next_cursor"]
     assert count(result, "category", "packs") == str(len(packs["products"]))
+
+
+def test_count_deadline_and_slow_counts(shops):
+    first, _, _ = shops
+    original_deadline = search_mod.COUNT_DEADLINE_S
+    try:
+        search_mod.COUNT_DEADLINE_S = 0
+        fallback = search(first, groups="category")
+        assert count(fallback, "category", "packs") == "100+"
+        count_traces = [t for t in fallback["trace"] if t["name"] in ("count", "count_capped")]
+        assert count_traces and all(t["name"] == "count_capped" for t in count_traces)
+        narrow = search(first, category="outerwear", size="M", color="pine", brand="Kestrel Craft",
+                        groups="category", facets_only=True)
+        assert int(count(narrow, "category", "packs")) <= 100
+    finally:
+        search_mod.COUNT_DEADLINE_S = original_deadline
+
+    # Patched slow count: page without groups answers immediately, and slow counts fall back at deadline.
+    session = first.app.state.session
+    real_execute_async = session.execute_async
+    count_stmt = first.app.state.statements["count"]
+    gate = threading.Event()
+    started = []
+
+    class SlowFuture:
+        def add_callbacks(self, callback, errback):
+            started.append(True)
+            def later():
+                gate.wait(5)
+                errback(TimeoutError("late"))
+            threading.Thread(target=later, daemon=True).start()
+
+    def slow_execute_async(query, *args, **kwargs):
+        if getattr(query, "prepared_statement", None) is count_stmt:
+            return SlowFuture()
+        return real_execute_async(query, *args, **kwargs)
+
+    session.execute_async = slow_execute_async
+    try:
+        t0 = time.monotonic()
+        page = search(first, groups="")
+        page_elapsed = time.monotonic() - t0
+        assert len(page["products"]) == 24
+        assert page_elapsed < 2.0 and not started
+        assert not any(t["name"] in ("count", "count_capped") for t in page["trace"])
+
+        t1 = time.monotonic()
+        counts_only = search(first, groups="category", facets_only=True)
+        counts_elapsed = time.monotonic() - t1
+        assert started and counts_elapsed < 2.5
+        assert count(counts_only, "category", "packs") == "100+"
+        assert all(t["name"] == "count_capped" for t in counts_only["trace"])
+    finally:
+        session.execute_async = real_execute_async
+        gate.set()
 
 
 def test_words_and_numbers(shops):

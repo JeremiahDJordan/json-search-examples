@@ -55,7 +55,7 @@ export function catalog({ $, escape, params, request, trace, cards, input, meani
     sidebar.innerHTML = `<div class="facet-header"><h2 class="facet-heading">Refine gear</h2>
       <button class="btn btn-sm" id="reset">Reset</button></div>
       <p class="facet-note">${used === "hybrid" ? "Counts are unavailable for combined rankings." :
-        "Open a group to count matches. 100+ means more than 100."}</p>`
+        "Open a group to count matches. Counts are exact unless a slow count stops at 100+."}</p>`
     $("reset").onclick = clear
     for (const key of Object.keys(facets)) {
       const title = titles[key] || key.replace("specs.", "").replaceAll("_", " ")
@@ -134,15 +134,18 @@ export function catalog({ $, escape, params, request, trace, cards, input, meani
     pager.replaceChildren()
     banner.replaceChildren()
     try {
-      const data = await fetchPage(append ? {cursor, include_facets: false} : {groups: [...opened].join(",")})
+      const data = await fetchPage(append ? {cursor, include_facets: false} : {groups: ""})
       if (signal.aborted) return
       used = data.mode_used
       if (used !== "hybrid" && params.has("mode")) { params.delete("mode"); sync() }
-      trace(data.trace, append ? "Next page" : used === "hybrid" ? "Text and meaning, fused by rank" : "Catalog")
+      const pageLabel = append ? "Next page" : used === "hybrid" ? "Text and meaning, fused by rank" : "Catalog"
+      const pageTrace = data.trace
+      trace(pageTrace, pageLabel)
       cursor = data.next_cursor
       if (!append) {
         facets = data.facets
         renderFilters()
+        sidebar.removeAttribute("aria-busy")
       }
       if (data.fuzzy) banner.innerHTML = '<p class="notice-banner">No exact product number. Showing close matches.</p>'
       cards(grid, data.products, append)
@@ -157,6 +160,17 @@ export function catalog({ $, escape, params, request, trace, cards, input, meani
       } else if (count) {
         pager.textContent = data.capped ? "Top 1,000 shown. Narrow the search or sort by price." :
           used === "hybrid" ? "End of recommendations" : "End of matching products"
+      }
+      if (!append && used !== "hybrid" && opened.size) {
+        const groups = [...opened].filter(key => key in facets)
+        if (groups.length) {
+          fetchPage({groups: groups.join(","), facets_only: true}).then(facetData => {
+            if (signal.aborted) return
+            for (const key of groups) facets[key] = facetData.facets[key]
+            renderFilters()
+            trace([...pageTrace, ...facetData.trace], pageLabel)
+          }).catch(() => {})
+        }
       }
     } catch (error) {
       if (signal.aborted) return

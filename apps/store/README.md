@@ -97,7 +97,7 @@ Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=pr
 
 ### Cost of a page
 
-`facets` sends one key-only `LIMIT 101` query per visible option in each open group. Counts through 100 are exact. A 101st row displays as 100+. Each option needs its own lookup. A separate COUNT(*) for each option would count all the matches even when the shop only displays 100+. Limiting returned keys does not cap the index work needed to find them.
+The browser loads the products first and fetches the open filter groups in a second request so the page does not wait for counts. `facets` runs `SELECT count(*)` at LOCAL_ONE for every option in an open group concurrently with a shared 200 ms deadline. An option whose count is not ready by then falls back to a key-only `LIMIT 101` query at LOCAL_QUORUM, showing `100+` only when more than 100 products match. Each option needs its own lookup. Limiting returned keys does not cap the index work needed to find them.
 
 | Action | CQL statements |
 | --- | --- |
@@ -116,7 +116,7 @@ The final page needs no cursor write. A long product number adds the existence c
 - Ranked text and vector queries require a CQL limit of at most 1,000. The driver fetches 24 products per catalog page by default. For more keyword matches use a field sort or narrow the search. There is no jump to an arbitrary sorted page.
 - `pages` stores the driver’s paging state behind a random token for 15 minutes, bound to the search and page size. A second copy can continue after a restart. Unknown, expired and mismatched cursors return HTTP 410. Hybrid pages keep the remaining ranked IDs and read current documents with the filters reapplied. Paging gives no snapshot across concurrent edits.
 - `gear` has one partition per product. A JSON document in `doc` holds the fields. The 384 floats in `embedding` have a cosine SAI index. [store/data.py](store/data.py) generates the products and encodes vectors. A conditional write in `shop_load` elects one loader. Its claim expires after five minutes if it crashes. The completed marker persists. A catalog or model change requires another run of `python fetch_models.py` and a fresh keyspace. Changing the replication variable does not alter an existing keyspace.
-- The app uses NetworkTopologyStrategy and LOCAL_QUORUM for reads and writes, except vector searches, which use LOCAL_ONE and read one replica, and LOCAL_SERIAL for the conditional load. At replication factor 3, two local replicas form a quorum, and a vector search asks another replica if one fails. Right after a write, a vector search can still miss the change, because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it. At factor 1 the sole replica must answer.
+- The app uses NetworkTopologyStrategy and LOCAL_QUORUM for reads and writes, except vector searches and filter counts (`SELECT count(*)`), which use LOCAL_ONE and read one replica, and LOCAL_SERIAL for the conditional load. At replication factor 3, two local replicas form a quorum, and a vector search or filter count asks another replica if one fails. Right after a write, a vector search or a filter count can still miss the change, because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it. At factor 1 the sole replica must answer.
 
 ## Model notice
 

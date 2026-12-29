@@ -3,9 +3,11 @@
 import json
 import re
 import secrets
+import threading
 import time
 from collections import Counter
 
+from cassandra import InvalidRequest
 from fastapi import HTTPException
 
 from store.data import BRANDS, CATEGORY_LABELS, COLORS, SIZES
@@ -29,6 +31,7 @@ SPECS = {
 }
 DEFAULT_GROUPS = "category,in_stock,price"
 MAX_RANKED = 1000
+COUNT_DEADLINE_S = 0.2
 
 
 def sku_pattern(q):
@@ -117,17 +120,16 @@ def facets(db, q, selection, sku, groups):
     """Count a replacement in each group, retaining the other selected filters."""
     result = {}
     for key, values in choices(selection.get("category")).items():
-        options = []
-        for value in values:
-            option = {"value": value, "label": option_label(key, value)}
-            if key in groups:
+        options = [{"value": value, "label": option_label(key, value)} for value in values]
+        if key in groups:
+            group_filters = []
+            for value in values:
                 trial = {**selection, key: value}
                 if key == "category" and value != selection.get("category"):
                     trial = {k: v for k, v in trial.items() if k != "size" and not k.startswith("specs.")}
-                where = expression(q, trial, "rating", sku)["filter"]
-                count = len(db.run("count", {"filter": where}, 101).current_rows)
-                option["count"] = "100+" if count > 100 else str(count)
-            options.append(option)
+                group_filters.append(expression(q, trial, "rating", sku)["filter"])
+            for option, text in zip(options, db.count_group(group_filters)):
+                option["count"] = text
         result[key] = options
     return result
 
@@ -161,7 +163,7 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
 
     fuzzy = previous.fuzzy if previous else False
     if sku and not previous and len(q) >= 5:
-        fuzzy = not db.run("count", {"filter": {"sku": sku}}, 1).one()
+        fuzzy = not db.run("count_capped", {"filter": {"sku": sku}}, 1).one()
     if fuzzy:
         sku = {"$fuzzy": {"value": q.upper(), **FUZZY}}
 
@@ -212,7 +214,8 @@ STATEMENTS = {
     "top": "SELECT doc FROM gear WHERE expr(gear_search, ?) LIMIT ?",
     "nearest": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
                "LIMIT ? WITH ann_options = {'rerank_k': ?}",
-    "count": "SELECT id FROM gear WHERE expr(gear_search, ?) LIMIT ?",
+    "count": "SELECT count(*) FROM gear WHERE expr(gear_search, ?)",
+    "count_capped": "SELECT id FROM gear WHERE expr(gear_search, ?) LIMIT ?",
     "detail": "SELECT doc, embedding FROM gear WHERE id = ?",
     "update": "UPDATE gear SET doc = ? WHERE id = ?",
     "save": "INSERT INTO pages (page_id, request, state, remaining, position, fuzzy) VALUES (?, ?, ?, ?, ?, ?) USING TTL 900",
@@ -242,6 +245,49 @@ class Queries:
         self.trace.append(dict(name=name, cql=STATEMENTS[name], values=shown, ms=elapsed,
                                rows=len(rows.current_rows), fetch_size=size))
         return rows
+
+    def count_group(self, group_filters):
+        """Count a group's options concurrently up to COUNT_DEADLINE_S, falling back to LIMIT 101."""
+        start = time.monotonic()
+        deadline = start + COUNT_DEADLINE_S
+        pending = []
+        if COUNT_DEADLINE_S > 0:
+            for where in group_filters:
+                expr = {"filter": where}
+                bound = self.statements["count"].bind([json.dumps(expr, separators=(",", ":"))])
+                done = threading.Event()
+                box = []
+                # Keep only local state in callbacks so late futures can finish without leaking request state.
+                def finish(value, *, _box=box, _done=done, _is_err=False):
+                    _box.append((_is_err, value, time.monotonic()))
+                    _done.set()
+                future = self.session.execute_async(bound)
+                future.add_callbacks(
+                    callback=lambda rows, _f=finish: _f(rows),
+                    errback=lambda exc, _f=finish: _f(exc, _is_err=True),
+                )
+                pending.append((expr, done, box))
+        else:
+            pending = [({"filter": where}, None, None) for where in group_filters]
+
+        counts = []
+        for expr, done, box in pending:
+            ready = done is not None and done.wait(max(0.0, deadline - time.monotonic()))
+            if ready and box:
+                is_err, value, finished_at = box[0]
+                if not is_err:
+                    elapsed = round((finished_at - start) * 1000, 2)
+                    rows = list(value)
+                    self.trace.append(dict(name="count", cql=STATEMENTS["count"], values=[expr],
+                                           ms=elapsed, rows=len(rows), fetch_size=None))
+                    counts.append(str(rows[0].count))
+                    continue
+                if isinstance(value, InvalidRequest):
+                    raise value
+            rows = self.run("count_capped", expr, 101)
+            n = len(rows.current_rows)
+            counts.append("100+" if n > 100 else str(n))
+        return counts
 
     def top(self, expr, limit):
         return [json.loads(row.doc) for row in self.run("top", expr, limit, size=limit).current_rows]

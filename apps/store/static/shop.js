@@ -24,7 +24,7 @@ function trace(records, label) {
     <p class="trace-note">Prepared CQL and bound values in order. Cursor contents stay on the server.</p>`
   records.forEach(({name, cql, values, ms, rows, fetch_size}) => {
     const panel = document.createElement("details")
-    panel.open = !["count", "save", "resume"].includes(name)
+    panel.open = !["count", "count_capped", "save", "resume"].includes(name)
     panel.className = "trace-card"
     panel.innerHTML = `<summary>${escape(name)} · ${ms} ms · ${rows} rows returned</summary>
       <button class="btn btn-sm">Copy</button> ${fetch_size ? "Page size " + fetch_size : ""}
