@@ -83,7 +83,7 @@ def similar(db, product, embedding, same_category):
              "price": {"$gte": round(price * .5, 2), "$lte": round(price * 1.6, 2)}}
     if same_category:
         where["category"] = product["category"]
-    return db.nearest("similar", where, embedding)
+    return db.nearest(where, embedding, limit=6, rerank_k=60)
 
 
 def choices(category):
@@ -134,7 +134,7 @@ def facets(db, q, selection, sku, groups):
 
 def hybrid(db, q, selection):
     text = db.top(expression(q, selection, "relevance", meaning=True), 60)
-    nearest = db.nearest("meaning", filters(selection), db.encoder.query(q).tolist())
+    nearest = db.nearest(filters(selection), db.encoder.query(q).tolist(), limit=60, rerank_k=120)
 
     # Reciprocal rank fusion gives each list an equal vote, independent of the score scale.
     scores = Counter()
@@ -210,10 +210,8 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
 STATEMENTS = {
     "browse": "SELECT doc FROM gear WHERE expr(gear_search, ?)",
     "top": "SELECT doc FROM gear WHERE expr(gear_search, ?) LIMIT ?",
-    "meaning": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
-               "LIMIT 60 WITH ann_options = {'rerank_k': 120}",
-    "similar": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
-               "LIMIT 6 WITH ann_options = {'rerank_k': 60}",
+    "nearest": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
+               "LIMIT ? WITH ann_options = {'rerank_k': ?}",
     "count": "SELECT id FROM gear WHERE expr(gear_search, ?) LIMIT ?",
     "detail": "SELECT doc, embedding FROM gear WHERE id = ?",
     "update": "UPDATE gear SET doc = ? WHERE id = ?",
@@ -248,6 +246,6 @@ class Queries:
     def top(self, expr, limit):
         return [json.loads(row.doc) for row in self.run("top", expr, limit, size=limit).current_rows]
 
-    def nearest(self, name, where, embedding):
+    def nearest(self, where, embedding, *, limit, rerank_k):
         expression = {"filter": where} if where else {}
-        return [json.loads(row.doc) for row in self.run(name, expression, embedding)]
+        return [json.loads(row.doc) for row in self.run("nearest", expression, embedding, limit, rerank_k)]

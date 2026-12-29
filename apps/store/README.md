@@ -50,11 +50,11 @@ The links below use the container port `31452`. For a standalone shop, change th
 
 Start with [store/search.py](store/search.py). The browser calls `GET /api/products`. [store/web.py](store/web.py) converts selected options to typed values and calls `browse`. Open **How made** after each example below to see the actual statement and parameters.
 
-For a vector search the first parameter is a JSON filter or `{}` for the full catalog. The second is a list of 384 floats. The shop prepares this statement for the meaning search. For similar items it uses `LIMIT 6` and `rerank_k` of 60.
+Both vector searches use one prepared statement. The shop binds a JSON filter or `{}` for the full catalog, a list of 384 floats, the result limit and the number of candidates to rerank. Search by meaning requests 60 results from 120 candidates. The product page requests 6 similar items from 60 candidates.
 
 ```cql
 SELECT doc FROM gear WHERE expr(gear_search, ?)
-ORDER BY embedding ANN OF ? LIMIT 60 WITH ann_options = {'rerank_k': 120}
+ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}
 ```
 
 1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches across the name, brand, tags, subcategory and description. All words must match, even across fields. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character.

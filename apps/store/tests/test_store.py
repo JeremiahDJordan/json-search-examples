@@ -168,9 +168,10 @@ def test_vectors_and_hybrid_pages(shops):
     first, second, _ = shops
     detail = first.get("/api/products/TT-PCK-10016?same_category=true").json()
     product = detail["product"]
-    assert detail["similar"]
+    assert len(detail["similar"]) == 6
     similar = detail["trace"][-1]
-    assert "ORDER BY embedding ANN OF ? LIMIT 6 WITH ann_options = {'rerank_k': 60}" in similar["cql"]
+    assert "ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}" in similar["cql"]
+    assert similar["values"][2:] == [6, 60]
     assert similar["values"][0]["filter"]["category"] == "packs"
     assert len(similar["values"][1]) == 384
     for item in detail["similar"]:
@@ -179,7 +180,9 @@ def test_vectors_and_hybrid_pages(shops):
     args = dict(q="something warm for a rainy hike", mode="hybrid", in_stock=True)
     one = search(first, **args)
     meaning = one["trace"][1]
-    assert "ORDER BY embedding ANN OF ? LIMIT 60 WITH ann_options = {'rerank_k': 120}" in meaning["cql"]
+    assert meaning["cql"] == similar["cql"]
+    assert meaning["values"][2:] == [60, 120]
+    assert meaning["rows"] == 60
     assert meaning["values"][0] == {"filter": {"in_stock": True}}
     assert len(meaning["values"][1]) == 384
     unfiltered = search(first, q=args["q"], mode="hybrid")
