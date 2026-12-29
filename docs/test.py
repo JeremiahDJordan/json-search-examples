@@ -374,7 +374,7 @@ def run(session):
             "USING 'org.apache.cassandra.index.sai.json.JsonIndex'"
         )
         wait_schema('type_order', 'by_type_order')
-        # v1 UUIDs: later timestamp with smaller time_low sorts before earlier timestamp
+        # v1 UUIDs sort by their times, not by their text
         v1_later = '00000001-0001-11ef-8000-000000000000'
         v1_earlier = 'ffffffff-0000-11ef-8000-000000000000'
         oid1 = '0123456789abcdef01234567'
@@ -386,8 +386,8 @@ def run(session):
             (4, {'v': oid1}),
             (5, {'v': {'a': 1}}),
             (6, {'v': [{'$uuid': v1_later}, {'$objectId': oid1}, oid1, {'$date': 1500}]}),
-            (7, {'v': {'$uuid': v1_later}}),
-            (8, {'v': {'$uuid': v1_earlier}}),
+            (7, {'v': {'$uuid': v1_earlier}}),
+            (8, {'v': {'$uuid': v1_later}}),
             (9, {'v': {'$objectId': oid1}}),
             (10, {'v': {'$objectId': oid2}}),
             (11, {'v': False}),
@@ -409,7 +409,7 @@ def run(session):
             (json.dumps({'filter': {'v': {'$like': '01234567%'}}}),))) == [4, 6]
         assert sorted(r.id for r in session.execute(
             'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
-            (json.dumps({'filter': {'v': {'$gte': {'$uuid': v1_later}, '$lte': {'$uuid': v1_earlier}}}}),))) == [7, 8]
+            (json.dumps({'filter': {'v': {'$gte': {'$uuid': v1_earlier}, '$lte': {'$uuid': v1_later}}}}),))) == [7, 8]
         assert sorted(r.id for r in session.execute(
             'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
             (json.dumps({'filter': {'v': {'$gt': {'$objectId': oid1}}}}),))) == [10]
@@ -418,7 +418,7 @@ def run(session):
             (json.dumps({'filter': {'v': {'$gte': {'$date': 1000}, '$lt': {'$date': 2000}}}}),))) == [13]
         assert [r.id for r in session.execute(
             'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
-            (json.dumps({'filter': {'v': {'$elemMatch': {'$gte': {'$uuid': v1_later}, '$lte': {'$uuid': v1_earlier}}}}}),))] == [6]
+            (json.dumps({'filter': {'v': {'$elemMatch': {'$gte': {'$uuid': v1_earlier}, '$lte': {'$uuid': v1_later}}}}}),))] == [6]
         assert [r.id for r in session.execute(
             'SELECT id FROM guide.type_order WHERE expr(by_type_order, %s)',
             (json.dumps({'filter': {'v': {'$elemMatch': {'$gte': {'$date': 1000}, '$lte': {'$date': 2000}}}}}),))] == [6]

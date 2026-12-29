@@ -251,7 +251,7 @@ id
 
 <!-- end -->
 
-In ascending sort order, values run from missing through null, numbers, strings, objects, arrays, UUIDs, object ids, booleans and dates. UUIDs (16 bytes) and object ids (12 bytes) sort by their unsigned bytes, which is the same order as their lowercase text. Version-1 UUIDs, such as `timeuuid`, therefore do not sort in time order. Dates sort by epoch milliseconds after booleans.
+In ascending sort order, values run from missing through null, numbers, strings, objects, arrays, UUIDs, object ids, booleans and dates. UUIDs sort like the CQL type `uuid`, by version first and version-1 UUIDs, such as `timeuuid`, by their times. Object ids sort by their bytes, which is the order of their lowercase text. Dates sort by epoch milliseconds after booleans.
 
 A range (`$gt`, `$gte`, `$lt`, `$lte`), whether bare or inside `$elemMatch`, finds only values of the bound’s type. Inside `$elemMatch`, two bounds of different types are refused with `The bounds have different types`. Outside `$elemMatch`, two bounds on one path act as separate conditions, so bounds of different types match no rows.
 
