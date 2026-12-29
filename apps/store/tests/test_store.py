@@ -63,7 +63,7 @@ def shops():
         except NoHostAvailable:
             pytest.exit(OFFLINE, returncode=2)
         try:
-            # Create the tables first. Schema changes by both apps at once can leave the nodes with different schemas.
+            # Create the tables once, before both apps start.
             connect(keyspace).cluster.shutdown()
             with running(keyspace) as first, running(keyspace) as second:
                 wait_until_ready(first)
