@@ -13,8 +13,7 @@ printf 'dc=dc1\nrack=%s\n' "$RACK" > cassandra-rackdc.properties
 cd /var/lib/cassandra
 mkdir -p logs
 export MAX_HEAP_SIZE="${HEAP_MB}M" MAX_DIRECT_MEMORY_SIZE=768M
-# Enable JSON search within tenant partitions on every node.
-export JVM_EXTRA_OPTS="-Dcassandra.index.json.named_partitions=true -da:org.apache.lucene... \
+export JVM_EXTRA_OPTS="-da:org.apache.lucene... \
     -Dcassandra.ring_delay_ms=5000 -Duser.home=/tmp -XX:ActiveProcessorCount=2 \
     -XX:ParallelGCThreads=2 -XX:ConcGCThreads=2"
 # The foreground JVM drains the node in its SIGTERM shutdown hook.

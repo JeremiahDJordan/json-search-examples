@@ -37,7 +37,7 @@ id
 
 <!-- end -->
 
-There is no phrase operator. Word order and adjacency are not required. Reversing the words still finds *River Trails*.
+Word order and adjacency are not required in `$match`. Reversing the words still finds *River Trails*.
 
 <!-- example phrase -->
 
@@ -68,6 +68,42 @@ id
 ```
 
 <!-- end -->
+
+## Match a phrase
+
+Use `$phrase` in a filter to require analyzed words in order on one path or on a comma-separated list of analyzed paths. With several paths, the full phrase must appear in one of them. A phrase never crosses from one string element of an array into the next. Like `$match`, `$phrase` must be the only operator in its object and works under `$not` and `$nor` (which also match documents without text at the path).
+
+<!-- example exactphrase -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$phrase":"river trails"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+Pass an object with `query` and `slop` (from 0 to 100, default 0) to allow words to move. A `slop` of 1 lets one other word stand between two phrase words, and swapping two adjacent words needs a `slop` of 2. A stop word that the analyzer leaves out between two words stands for any single word at that gap. Book 13’s summary is *Choose a safe winter route*, which has one word between *safe* and *route*.
+
+<!-- example phraseslop -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"summary":{"$phrase":{"query":"safe route","slop":1}}}}');
+```
+
+```text
+id
+13
+```
+
+<!-- end -->
+
+The index finds every document containing all words of the phrase, and Cassandra reads those documents to check word positions. Put another selective condition beside a phrase of frequent words so the query stays within its cost limit. Under `$not` or `$nor`, Cassandra reads every document that the other conditions let through.
 
 For best matches first, put the words in `sort`. By default **any** word can match. Always give a limit up to 1,000.
 
@@ -202,6 +238,8 @@ id
 
 ## Match a pattern
 
+Use `$like` to match a whole string or array element (such as a code or title format), and `$match` with `like` to match a single analyzed word inside a text.
+
 Case-sensitive `$like` tests a whole string or string array element. `%` matches any number of characters and `_` one. Prefer a literal start. With a leading wildcard, `pattern_paths` can help for three consecutive literal characters or a two-character literal suffix.
 
 <!-- example like -->
@@ -219,7 +257,7 @@ id
 
 <!-- end -->
 
-There is no default escape. Name a single character beside `$like` and put it before a literal percent, underscore or the escape itself. Book 4 has code `A_50%`.
+There is no default escape. Name a single character beside `$like` with `$escape` and put it before a literal percent, underscore or the escape itself. Book 4 has code `A_50%`.
 
 <!-- example escaped -->
 
@@ -231,6 +269,42 @@ WHERE expr(by_book, '{"filter":{"code":{"$like":"A!_50!%","$escape":"!"}}}');
 ```text
 id
 4
+```
+
+<!-- end -->
+
+In `$match`, pass `{"like": ...}` (with an optional one-character `"escape"`, without `$`) instead of `query` to match any single analyzed word at one or more analyzed paths. The path’s analyzer normalizes the literal letters between wildcards (for example, lowercasing them) without stripping word endings. A pattern beginning with `%` is compared against all words at the path (`pattern_paths` applies only to `$like`). Here `%light%` finds *flight*, *moonlight* and *light* in book summaries.
+
+<!-- example wordlike -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"summary":{"$match":{"like":"%light%"}}},"sort":{"price":1}}');
+```
+
+```text
+id
+23
+5
+34
+```
+
+<!-- end -->
+
+A pattern of `"%"` alone finds documents that have at least one indexed word at the path (excluding empty strings, punctuation-only strings and strings with only stop words). It works under `$not` and `$nor` as well.
+
+<!-- example anyword -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"tags":{"$match":{"like":"%"}}},"sort":{"title":1}}');
+```
+
+```text
+id
+1
+2
+3
 ```
 
 <!-- end -->

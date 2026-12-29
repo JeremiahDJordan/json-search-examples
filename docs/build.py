@@ -77,8 +77,6 @@ def page_html(page, index):
     title = md.toc_tokens[0]['name']
     sections = md.toc_tokens[0]['children']
     body = re.sub(r'<pre><code class="language-(\w+)">(.*?)</code></pre>', code_block, body, flags=re.S)
-    body = body.replace('-Dcassandra.index.json.named_partitions=true',
-                        '-Dcassandra.<wbr>index.<wbr>json.<wbr>named_partitions=true')
     body = re.sub(r'href="([^"]+)"', lambda m: f'href="{link(page, m[1])}"', body)
     if page in APPS:
         body = re.sub(r'(src|srcset)="([^"]+\.webp)"', lambda m: screenshot(page, m), body)

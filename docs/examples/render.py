@@ -11,7 +11,6 @@ filters = json.loads((HERE / 'filters.json').read_text())
 fixes = {
     'wrongsort': 'Choose one order or combine results in the application.',
     'aggregates': 'Use CQL count(*) with a filter for each bucket.',
-    'nopartition': 'Bind the complete partition key outside expr.',
     'invalidpath': 'Search an analyzed path or recreate the index with it in text_paths.',
     'dollar': 'Rename that field before writing.',
     'limit': 'Add LIMIT to the SELECT. Use a filter alone to count.',

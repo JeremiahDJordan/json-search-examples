@@ -151,7 +151,7 @@ To use a Chat Completions endpoint, export `OPENAI_BASE_URL` and `OPENAI_MODEL` 
 
 The apps connect to the nodes on the cluster network at addresses ending in .11, .12 and .13 on port 9042. Fixed addresses keep Cassandra's view of its peers stable across restarts. Use the included shell for CQL. Drivers outside this network can discover internal addresses they cannot reach.
 
-To search within a tenant partition on a table with clustering columns, an operator must set `-Dcassandra.index.json.named_partitions=true` on **every node**. This is off by default. Without it, creating the index fails with `A JSON index needs a table without clustering columns`. The startup script enables it and turns off Lucene assertions for this build.
+The startup script turns off Lucene assertions for this build.
 
 ## Images
 

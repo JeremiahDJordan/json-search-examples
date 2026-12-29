@@ -69,7 +69,7 @@ id
 
 ## Load the catalog
 
-Run [load.py](examples/load.py) to write all 36 books and copy them to two tenant shelves. It includes the setup and replaces the demo rows on reruns. The [tenant setting](02-index.md#one-partition-per-tenant) is required only for the shelves.
+Run [load.py](examples/load.py) to write all 36 books, copy them to two tenant shelves and load four sample items. It includes the setup and replaces the demo rows on reruns.
 
 Use Python with cassandra-driver 3.30.1. Set `CASSANDRA_CONTACT_POINTS` (comma-separated host:port pairs, default `127.0.0.1:9042`), `CASSANDRA_LOCAL_DC` (default `datacenter1`) and `REPLICATION_FACTOR` (default 1) before first creation. Existing replication settings stay unchanged.
 

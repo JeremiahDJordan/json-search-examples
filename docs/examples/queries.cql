@@ -130,9 +130,6 @@ WHERE expr(by_book, '{"sort":{"title":"river","$vector":[1,0,0]}}') LIMIT 3;
 -- aggregates
 SELECT id FROM guide.books WHERE expr(by_book, '{"aggs":{"tags":true}}');
 
--- nopartition
-SELECT id FROM guide.shelf WHERE expr(by_shelf, '{}');
-
 -- invalidpath
 SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":{"$match":"river"}}}');
 
@@ -290,3 +287,27 @@ WHERE expr(by_item, '{"filter":{"$nor":[{"title":{"$match":"shoe"}},{"tags":{"$m
 -- mixedanalyzers
 SELECT id FROM guide.items
 WHERE expr(by_item, '{"filter":{"title,tags":{"$match":"the run trail-10"}}}');
+
+-- exactphrase
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$phrase":"river trails"}}}');
+
+-- phraseslop
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"summary":{"$phrase":{"query":"safe route","slop":1}}}}');
+
+-- wordlike
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"summary":{"$match":{"like":"%light%"}}},"sort":{"price":1}}');
+
+-- anyword
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"tags":{"$match":{"like":"%"}}},"sort":{"title":1}}');
+
+-- elemmatch
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}}');
+
+-- allshelves
+SELECT tenant,id FROM guide.shelf
+WHERE expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;

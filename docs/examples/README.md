@@ -2,8 +2,6 @@
 
 Use a disposable keyspace called `guide`. The loader replaces 36 demo books. The quickstart in `start.cql` works with default node settings on a build with the JSON index.
 
-For tenant shelves an operator must set `-Dcassandra.index.json.named_partitions=true` on every node. It is off by default. Otherwise creation fails with “A JSON index needs a table without clustering columns”.
-
 All three clients read `CASSANDRA_CONTACT_POINTS` (comma-separated host:port pairs, default `127.0.0.1:9042`) and `CASSANDRA_LOCAL_DC` (default `datacenter1`). For the three-node example cluster, run inside the cluster network and export these settings before loading. The default replication factor for one node is 1.
 
 ```sh

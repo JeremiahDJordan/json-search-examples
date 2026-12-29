@@ -6,7 +6,7 @@ Store a JSON object in a regular `text` column. The index reads every ordinary p
 
 ## One partition per book
 
-Start here for a shared catalog. Searches can span the table. This layout needs no setting for named partitions.
+Start here for a shared catalog. Searches can span the table.
 
 <!-- example start.cql#1 -->
 
@@ -69,13 +69,13 @@ WITH OPTIONS = {
 };
 
 INSERT INTO guide.items (id,doc) VALUES
-(1,'{"title":"Running Shoes","tags":["trail-10","gore-tex"]}');
+(1,'{"title":"Running Shoes","tags":["trail-10","gore-tex"],"sizes":[39,42]}');
 
 INSERT INTO guide.items (id,doc) VALUES
-(2,'{"title":"Trail Socks","tags":["trail-20","merino"]}');
+(2,'{"title":"Trail Socks","tags":["trail-20","merino"],"sizes":[36,44]}');
 
 INSERT INTO guide.items (id,doc) VALUES
-(3,'{"title":"Waterproof Jacket","tags":["gore-tex","rain-shell"]}');
+(3,'{"title":"Waterproof Jacket","tags":["gore-tex","rain-shell"],"sizes":[42,44]}');
 
 INSERT INTO guide.items (id,doc) VALUES
 (4,'{"title":"Camp Mug"}');
@@ -105,9 +105,7 @@ There is no `ALTER INDEX`. To keep searches running, build a second index on the
 
 ## One partition per tenant
 
-An operator must set `-Dcassandra.index.json.named_partitions=true` on **every node**. It is off by default. Without it, creation fails with “A JSON index needs a table without clustering columns”.
-
-Use [tenant.cql](examples/tenant.cql) when every search can name its partitions. Each clustering key identifies a book. For large tenants, add a bucket to the partition key to bound partition size.
+Tables with clustering columns need no node setting. Each row stores its own JSON document in the indexed column. Use [tenant.cql](examples/tenant.cql) to group a tenant’s books in one partition, with each clustering key identifying a book. For large tenants, add a bucket to the partition key to bound partition size.
 
 <!-- example tenant.cql -->
 
@@ -126,7 +124,7 @@ WITH OPTIONS = {
 
 <!-- end -->
 
-Use `=` or `IN` on every partition key component in CQL. Take the authorized tenant from the application session. Keep that restriction separate from the user’s search text.
+A query on a table with clustering columns can search the whole table, a range of tokens (`token(...)`), or partitions named with `=` or `IN` on every partition key component. Name the partition whenever you know it, because Cassandra then asks only the replicas of these partitions. Take the authorized tenant from the application session and keep that restriction separate from the user’s search text.
 
 <!-- example tenant -->
 
@@ -162,8 +160,26 @@ south | 4
 
 <!-- end -->
 
-Search whole partitions. Omit clustering restrictions, `token()`, `_id`, `DISTINCT`, `GROUP BY` and `PER PARTITION LIMIT`.
+Omit the partition key to search across every partition in the table.
+
+<!-- example allshelves -->
+
+```cql
+SELECT tenant,id FROM guide.shelf
+WHERE expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;
+```
+
+```text
+tenant | id
+south | 36
+north | 35
+south | 34
+```
+
+<!-- end -->
+
+Leave out restrictions on clustering columns, `_id`, `DISTINCT`, `GROUP BY` and `PER PARTITION LIMIT`.
 
 ## Cluster requirements
 
-Use Murmur3Partitioner and no static columns. Upgrade every node and set `storage_compatibility_mode` to `UPGRADING` or `NONE` in cassandra.yaml. Keep the tenant flag enabled after restarts or that node will refuse searches on tables with clustering columns.
+Use Murmur3Partitioner and no static columns. Upgrade every node and set `storage_compatibility_mode` to `UPGRADING` or `NONE` in cassandra.yaml.

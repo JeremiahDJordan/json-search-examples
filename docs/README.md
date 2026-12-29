@@ -48,7 +48,7 @@ If Podman needs the alternate iptables configuration, set `export CONTAINERS_CON
 
 Defaults are `127.0.0.1:9042`, `datacenter1` and one replica. Run `python3 test.py` for the full suite or `python3 examples/load.py` for just the data. The loader leaves existing replication settings alone. The programs use LOCAL_QUORUM for overlapping local reads and writes, and LOCAL_ONE for vector searches.
 
-A stock server lacks the JSON index. The quickstart uses a simple key. For tenant shelves, an operator must set `-Dcassandra.index.json.named_partitions=true` on every node. The example cluster enables it. The default is off and gives “A JSON index needs a table without clustering columns”.
+A stock server lacks the JSON index.
 
 ## Check or edit the guide
 

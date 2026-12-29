@@ -77,10 +77,7 @@ because it asks only one replica, which may not have it yet. A read by key at LO
   `imports` table records a completed load. Restarting after completion skips the import. Concurrent
   starts or a restart after a crash can repeat work. The same source and ordinal produce the same
   key, so repeated writes replace the same passages.
-* The two small bookkeeping tables have no JSON index. To put a JSON index on a table with clustering
-  columns, an operator must set `-Dcassandra.index.json.named_partitions=true` on every node.
-  The option is off by default. Without it the server says
-  `A JSON index needs a table without clustering columns`. Folio needs no such setting.
+* The two small bookkeeping tables have no JSON index.
 
 [passages.py](passages.py) reads the page bodies from the bundled archive, skips include directives,
 and starts a new passage at each heading. It splits long bodies near a sentence or word boundary

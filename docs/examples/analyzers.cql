@@ -11,13 +11,13 @@ WITH OPTIONS = {
 };
 
 INSERT INTO guide.items (id,doc) VALUES
-(1,'{"title":"Running Shoes","tags":["trail-10","gore-tex"]}');
+(1,'{"title":"Running Shoes","tags":["trail-10","gore-tex"],"sizes":[39,42]}');
 
 INSERT INTO guide.items (id,doc) VALUES
-(2,'{"title":"Trail Socks","tags":["trail-20","merino"]}');
+(2,'{"title":"Trail Socks","tags":["trail-20","merino"],"sizes":[36,44]}');
 
 INSERT INTO guide.items (id,doc) VALUES
-(3,'{"title":"Waterproof Jacket","tags":["gore-tex","rain-shell"]}');
+(3,'{"title":"Waterproof Jacket","tags":["gore-tex","rain-shell"],"sizes":[42,44]}');
 
 INSERT INTO guide.items (id,doc) VALUES
 (4,'{"title":"Camp Mug"}');

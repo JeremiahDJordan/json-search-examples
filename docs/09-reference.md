@@ -1,6 +1,6 @@
 # Expression reference
 
-Use one `expr` per read. Bind a single UTF-8 text value. Extra CQL column filters are refused even with `ALLOW FILTERING`. A partition key with `=` or `IN` requires [named partitions](02-index.md#one-partition-per-tenant), even without clustering columns. Sorted queries reject `GROUP BY`.
+Use one `expr` per read. Bind a single UTF-8 text value. Extra CQL column filters are refused even with `ALLOW FILTERING`. A query may name partitions with `=` or `IN`, read a token range or scan the whole table. Sorted queries reject `GROUP BY`.
 
 <!-- example example -->
 
@@ -25,12 +25,15 @@ Brackets mark optional parts. A vertical bar separates choices. Quote JSON names
 expression = { [v: 1], [filter: filter], [sort: order], [candidates: integer] }
 filter     = { zero or more members }
 member     = path: literal | path: { one or more tests }
-           | paths: { $match: words }
+           | paths: { $match: words | word-pattern }
+           | paths: { $phrase: phrase }
            | $and: array of filters | $or: array of filters | $nor: array of filters | $not: filter
 test       = operator: operand
 order      = {} | { path: 1 or -1 } | { text-path: string }
            | { $search: search } | { $vector: vector }
 words      = string | { query: string, [word options] }
+word-pattern = { like: string, [escape: string] }
+phrase     = string | { query: string, [slop: integer] }
 search     = { path: fields, query: string, [word options], [maxExpansions: integer] }
 fields     = text-path | array of text-paths | object of text-paths and weights
 word options = [matchCriteria: "all" or "any"], [prefix: boolean], [fuzzy: edits]
@@ -38,7 +41,7 @@ edits      = { [maxEdits: integer], [prefixLength: integer] }
 vector     = array of numbers | { $binary: base64 string }
 ```
 
-Empty or omitted filters, empty conjunctions and empty `$nor` arrays accept every valid document. Empty disjunctions accept none. An empty or omitted sort leaves ordering to the CQL statement. Only a `$vector` sort allows `candidates`. Separate `$match` paths with commas.
+Empty or omitted filters, empty conjunctions and empty `$nor` arrays accept every valid document. Empty disjunctions accept none. An empty or omitted sort leaves ordering to the CQL statement. Only a `$vector` sort allows `candidates`. Separate `$match` and `$phrase` paths with commas.
 
 ## Vector order in CQL
 
@@ -64,11 +67,13 @@ Use a literal, a named marker or [a positional marker](06-vectors.md#choose-cand
 | `$gt`, `$gte`, `$lt`, `$lte` | Strict or inclusive lower and upper bounds of the same ordered type. |
 | `$in`, `$nin` | Array of alternatives. Match any or none. |
 | `$all`, `$size` | Nonempty array of required values, or an exact nonnegative array length. |
+| `$elemMatch` | Range on an array element (`$gt`, `$gte`, `$lt`, `$lte`, one or two bounds of the same type). Negation matches all other documents. |
 | `$exists` | Boolean. Null counts as present. |
 | `$and`, `$or`, `$nor`, `$not` | All filters, any filter, none of the filters, or one inverted filter. Negating a range reverses its comparison and still requires a value of that type. |
 | `$like`, `$escape` | Whole-string wildcard pattern and optional one-character escape. |
 | `$fuzzy` | Whole string, or an object with `value` and optional edit settings. Cannot be negated. |
-| `$match` | Analyzed words. Defaults to all. Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
+| `$match` | Analyzed words (defaults to all) or a word pattern (`like` and optional `escape`; `"%"` matches any indexed word). Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
+| `$phrase` | Analyzed words in order at one of the listed paths, with optional `slop` (0–100). Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
 | `$search` | Sort by word score. Defaults to any. |
 | `$vector` | Sort by similarity to the supplied vector. |
 
@@ -77,7 +82,7 @@ See [worked filters](03-filters.md), [all index options and defaults](02-index.m
 ## Special fields
 
 - `_id` requires a one-column partition key without clustering columns. Use numbers for numeric keys, booleans for boolean keys, strings for text, ASCII, inet, date and time, hex strings starting with `0x` for blobs, strings or `$uuid` for UUIDs, and **`{"$date":1000}`** for a timestamp one second after the epoch.
-- Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, pattern or sort.
+- Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, `$elemMatch`, pattern or sort.
 - At the document root, `$vector`, `$vectorize` and `$lexical` allow only existence checks. A document member named `$vector` does not populate the vector column.
 - Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). The latter two compare as lowercase strings. A `$binary` literal is refused in filters. In a `$vector` sort it holds the [query vector](06-vectors.md#put-the-vector-in-json).
 
@@ -98,10 +103,11 @@ Built-ins include `standard`, `simple`, `whitespace`, `stop`, `lowercase`, `keyw
 | Expression | 65,501 bytes, version 1, 64 field operators, 256 filter objects, 16 nested logical groups, 1,000 values per list |
 | Index | 64 analyzed fields including extra fields for typing |
 | Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. JSON `candidates` defaults to automatic and accepts LIMIT through 1,000. CQL `rerank_k` defaults to automatic, accepts 0 or less to turn reranking off, or at least LIMIT up to `sai_ann_rerank_k_max_value` (default 4,000). |
-| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
+| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Phrase slop 0–100. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
 | Word options | Prefix and fuzzy off by default. A final prefix after a longer word needs two characters, a query of one letter is a prefix. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
 | `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
-| String patterns | Up to 1,000 characters for LIKE and 1–64 for whole-value fuzzy. Empty or percent-only LIKE and overly complex patterns are refused. |
+| String patterns | Up to 1,000 characters for `$like` and `$match` word patterns, and 1–64 for whole-value fuzzy. Empty or percent-only `$like`, empty `$match` patterns and overly complex patterns are refused. A `$match` pattern of `"%"` finds texts with any indexed word. |
+| Clustered tables | No static columns. Queries cannot use `DISTINCT`, `GROUP BY`, `PER PARTITION LIMIT`, clustering column restrictions or `_id`. |
 
 ## Permissions and index builds
 
@@ -169,7 +175,7 @@ No rows
 
 ## Diagnose a refusal
 
-See the [statements](examples/queries.cql) and [overload and cost errors](08-drivers.md#handle-overload). After a restart, a refusal naming `cassandra.index.json.named_partitions` means the node needs the tenant flag.
+See the [statements](examples/queries.cql) and [overload and cost errors](08-drivers.md#handle-overload).
 
 <!-- example errors -->
 
@@ -177,7 +183,6 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 |---|---|
 | `This release does not support a sort on several paths, at path 'sort'` | Choose one order or combine results in the application. |
 | `This release does not support aggregations, at path 'aggs'` | Use CQL count(*) with a filter for each bucket. |
-| `A query on the JSON index of a table with clustering columns has to name its partitions, with = or IN for each column of the partition key` | Bind the complete partition key outside expr. |
 | `No index analyzes the path 'tags', at path 'filter.tags.$match'` | Search an analyzed path or recreate the index with it in text_paths. |
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
 | `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
@@ -194,4 +199,4 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 
 <!-- end -->
 
-Unsupported features include phrases, explicit score boosts, minimum word counts, multiple sort keys, offsets, `after` and expression-level consistency. See [paging](04-sorting.md), [client-side fusion](06-vectors.md) and [facet counts](07-recipes.md).
+Unsupported features include explicit score boosts, minimum word counts, multiple sort keys, offsets, `after` and expression-level consistency. See [paging](04-sorting.md), [client-side fusion](06-vectors.md) and [facet counts](07-recipes.md).

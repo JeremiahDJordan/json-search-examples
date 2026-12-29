@@ -169,6 +169,73 @@ def run(session):
             assert "can't be negated" in str(error), error
         else:
             raise AssertionError(f'accepted negated fuzzy: {bad}')
+    # Phrases: slop one too small, swapped words, stop word gap, array boundary, negation, limits
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"summary":{"$phrase":{"query":"safe route","slop":0}}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$phrase":{"query":"trails river","slop":1}}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$phrase":{"query":"trails river","slop":2}}}}\')')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"summary":{"$phrase":"walk the rocky"}}}\')')] == [4]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$phrase":"trail-10 gore-tex"}}}\')')] == []
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$phrase":"river trails"}}}}\')')) == [2, 3]
+    # Word patterns: analyzer lowercasing, escape, negation of any-word
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"summary":{"$match":{"like":"%LIGHT%"}}},"sort":{"price":1}}\')')] == [23, 5, 34]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$match":{"like":"trail!_%","escape":"!"}}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"tags":{"$match":{"like":"%"}}}}}\')')] == [4]
+    # $elemMatch: bare range ignores elements, negation includes missing array
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$gte":38}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}},"sort":{"title":1}}\')')] == [4, 2, 3]
+    # Clustered table: whole-table paging across partitions and token range
+    shelf_stmt = SimpleStatement(
+        "SELECT tenant, id FROM guide.shelf WHERE expr(by_shelf, '{\"sort\":{\"published\":-1}}') LIMIT 5",
+        fetch_size=2)
+    shelf_pages, shelf_rows = 0, []
+    state = None
+    while True:
+        page = session.execute(shelf_stmt, paging_state=state)
+        shelf_pages += 1
+        shelf_rows.extend((r.tenant, r.id) for r in page.current_rows)
+        state = page.paging_state
+        if not state:
+            break
+    assert shelf_pages >= 3 and len({t for t, _ in shelf_rows}) == 2
+    assert shelf_rows == [('south', 36), ('north', 35), ('south', 34), ('north', 33), ('south', 32)]
+    assert session.execute(
+        "SELECT count(*) FROM guide.shelf WHERE token(tenant) >= -9223372036854775808 AND expr(by_shelf, '{}')"
+    ).one().count == 36
+    # Limits and refusals for phrases, word patterns, $elemMatch, and clustered tables
+    for cql, expected_error in [
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":{\"query\":\"river trails\",\"slop\":101}}}}')", '0 to 100'),
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":{\"query\":\"river trails\",\"slop\":-1}}}}')", 'Not an integer of 0 or more'),
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"\"}}}}')", 'a character other than %'),
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"%\",\"escape\":\"ab\"}}}}')", 'one character'),
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"a\",\"query\":\"a\"}}}}')", 'Not beside like'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{}}}}')", 'Not an object with a range'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$eq\":39}}}}')", 'other conditions on an element than $gt, $gte, $lt and $lte'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gt\":38,\"$gte\":39}}}}')", 'A second bound on the same side'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":\"41\"}}}}')", 'The bounds have different types'),
+        ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"_id\":{\"$elemMatch\":{\"$gt\":1}}}}')", 'The operator is not accepted on _id'),
+        ("SELECT DISTINCT tenant FROM guide.shelf WHERE expr(by_shelf, '{}')", 'DISTINCT'),
+        ("SELECT tenant, count(*) FROM guide.shelf WHERE expr(by_shelf, '{}') GROUP BY tenant", 'GROUP BY'),
+        ("SELECT id FROM guide.shelf WHERE expr(by_shelf, '{}') PER PARTITION LIMIT 1", 'PER PARTITION LIMIT'),
+        ("SELECT id FROM guide.shelf WHERE tenant = 'north' AND id = 1 AND expr(by_shelf, '{}')", 'restriction of the clustering columns'),
+        ("SELECT id FROM guide.shelf WHERE expr(by_shelf, '{\"filter\":{\"_id\":\"north\"}}')", "can't be used on a table with clustering columns"),
+    ]:
+        try:
+            session.execute(cql)
+        except InvalidRequest as error:
+            assert expected_error in str(error), (cql, error)
+        else:
+            raise AssertionError(f'accepted invalid query: {cql}')
     for name in ('words', 'sort', 'nearest', 'tenant'):
         cl = ConsistencyLevel.LOCAL_ONE if name == 'nearest' else ConsistencyLevel.LOCAL_QUORUM
         page = session.execute(SimpleStatement(queries[name], consistency_level=cl, fetch_size=1))

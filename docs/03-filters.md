@@ -107,7 +107,25 @@ You cannot negate `$fuzzy`. Use an explicit `$and` when repeating a path. Duplic
 
 ## Arrays and objects
 
-Scalar equality also checks direct array elements. Ranges do not. Array and object equality compare the whole value, including array order and **object member order**.
+Scalar equality also checks direct array elements. Bare ranges (`$gt`, `$gte`, `$lt`, `$lte`) do not look at array elements. To find arrays with an element in a range, wrap one or two bounds in `$elemMatch`. One element must meet both bounds. Only `$gt`, `$gte`, `$lt` and `$lte` are allowed inside `$elemMatch`. Negating `$elemMatch` with `$not` or `$nor` finds all other documents, including those without an array at the path.
+
+On the [items table](02-index.md#choose-options), item 1 has sizes `[39, 42]` and item 2 has `[36, 44]`. Only item 1 has a single element from 38 up to 41.
+
+<!-- example elemmatch -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"filter":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+Array and object equality compare the whole value, including array order and **object member order**.
 
 `{"notes":null}` and `{"notes":{"$in":[null]}}` match an explicit null or a direct null element, as in book 4’s `[null,"ink"]`. Both `$ne: null` and `$nin: [null]` match all other rows, including those without `notes`.
 

@@ -28,9 +28,6 @@ def cluster():
         raise SystemExit(f'No usable Cassandra node at {contacts}. Check CASSANDRA_CONTACT_POINTS, '
                          f'CASSANDRA_LOCAL_DC ({dc}) and ./examples status.') from None
     except (InvalidRequest, ConfigurationException) as error:
-        if 'named_partitions' in str(error) or 'without clustering columns' in str(error):
-            raise SystemExit('For tenant shelves set -Dcassandra.index.json.named_partitions=true '
-                             'on every node. ' + str(error)) from None
         if 'JsonIndex' in str(error):
             raise SystemExit('This server needs a build with the JSON index. See the cluster setup. '
                              + str(error)) from None
