@@ -23,4 +23,6 @@ node books.js
 ./run-java.sh
 ```
 
+Prepare the statements in `ann.cql` with a driver. The first uses positional markers and the second uses named markers. See `fusion.py` for a Python example.
+
 Run individual examples from `queries.cql`. It includes intentional errors. Wait three seconds between `changes.cql` and `expired.cql` for the TTL.

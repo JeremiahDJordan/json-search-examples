@@ -269,3 +269,11 @@ SELECT id FROM guide.books WHERE expr(by_book, '{}') ORDER BY embedding ANN OF [
 -- twoorders
 SELECT id FROM guide.books WHERE expr(by_book, '{"sort":{"price":1}}')
 ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
+
+-- rerank
+SELECT id FROM guide.books WHERE expr(by_book, '{}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'rerank_k': 2};
+
+-- pruning
+SELECT id FROM guide.books WHERE expr(by_book, '{}')
+ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'use_pruning': false};

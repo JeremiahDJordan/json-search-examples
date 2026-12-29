@@ -13,7 +13,7 @@ check('python', 'java', 'node')
 from cassandra import ConsistencyLevel, InvalidRequest, ReadFailure
 from cassandra.cluster import NoHostAvailable
 from cassandra.protocol import OverloadedErrorMessage
-from cassandra.query import SimpleStatement
+from cassandra.query import SimpleStatement, UNSET_VALUE
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / 'examples'))
@@ -73,8 +73,9 @@ def run(session):
         ids = sorted(r.id for r in session.execute(prepared, (json.dumps(expr),)))
         out['filters'].append(', '.join(map(str, ids)))
     for cl in ['ONE', 'LOCAL_ONE', 'QUORUM', 'LOCAL_QUORUM', 'ALL']:
-        query = SimpleStatement(queries['sort'], consistency_level=getattr(ConsistencyLevel, cl), fetch_size=2)
-        assert formatted(list(session.execute(query))) == out['sort']
+        for label in ('sort', 'nearest', 'jsonvector'):
+            query = SimpleStatement(queries[label], consistency_level=getattr(ConsistencyLevel, cl), fetch_size=2)
+            assert formatted(list(session.execute(query))) == out[label]
     for cl in (ConsistencyLevel.SERIAL, ConsistencyLevel.LOCAL_SERIAL):
         for label in ('free', 'sort'):
             query = SimpleStatement(queries[label], consistency_level=cl)
@@ -91,14 +92,31 @@ def run(session):
         pass
     else:
         raise AssertionError('accepted an invalid price')
-    ann = session.prepare('SELECT id FROM guide.books WHERE expr(by_book, ?) '
-                          "ORDER BY embedding ANN OF ? LIMIT 3 WITH ann_options = {'rerank_k': 20}")
+    positional, named = map(session.prepare, statements('ann.cql'))
+    vector = [1.0, 0.0, 0.0]
     for expr, label in [({}, 'nearest'), ({'filter': {'tags': 'river'}}, 'filtered')]:
-        bound = ann.bind((json.dumps(expr), [1.0, 0.0, 0.0]))
-        bound.fetch_size = 1
-        result = session.execute(bound)
-        assert not result.has_more_pages
-        assert formatted(result.current_rows) == out[label]
+        for candidates in (3, 20, UNSET_VALUE):
+            for bound in (positional.bind((json.dumps(expr), vector, 3, candidates)),
+                          named.bind(dict(expression=json.dumps(expr), embedding=vector,
+                                          rows_wanted=3, k=candidates))):
+                bound.fetch_size = 1
+                result = session.execute(bound)
+                assert not result.has_more_pages
+                assert formatted(result.current_rows) == out[label]
+    pruning = session.prepare("SELECT id FROM guide.books WHERE expr(by_book, '{}') "
+                              "ORDER BY embedding ANN OF ? LIMIT 3 WITH ann_options = {'use_pruning': ?}")
+    for statement, values, message in [
+        (positional, ('{}', vector, 3, 2), out['rerank']),
+        (positional, ('{}', vector, 3, None), 'Invalid null value of rerank_k'),
+        (pruning, (vector, True), out['pruning']),
+        (pruning, (vector, False), out['pruning']),
+    ]:
+        try:
+            session.execute(statement, values)
+        except InvalidRequest as error:
+            assert message in str(error), error
+        else:
+            raise AssertionError(f'accepted invalid ANN options in {values}')
     assert out['filtered'] == out['jsonvector']
     assert out['nearest'] == out['binary']
     for name in ('words', 'sort', 'nearest', 'tenant'):

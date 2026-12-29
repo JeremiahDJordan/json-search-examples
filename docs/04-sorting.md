@@ -80,9 +80,15 @@ id
 
 CQL `LIMIT` caps the entire result. The driver's page size asks for a batch. With a size of two, the first query gives two rows, two more, then one. See the [Python paging loop](08-drivers.md#python). Continue while the driver supplies a paging state, even if a page is short. Use the same statement and values. Treat the state as opaque and keep it on the server side of your application.
 
+If the operator sets `page_weight_fail_threshold`, a sorted page ends when the rows reach or exceed that byte limit. Follow the paging state to resume with the next row. With paging disabled, a `LIMIT` smaller than the page size, or a vector search, there is no next page. You can get fewer rows than requested even when more match.
+
+A large primary key at the end of a page can make the paging state too large. For an error beginning `The query can't go on after this page`, change the page size to end on another row.
+
 There is no offset or page number. A later read can see changes. A document that moves across the page boundary may appear twice or be missed. Restart for a fresh ordering.
 
 Path sorts can page without a limit. Text ranking needs a limit of 1 to 1,000 and can page. Vector results need the same limit range and arrive in one page even with a smaller fetch size.
+
+If you monitor range reads, `RoundTripsPerReadHistogram` excludes sorted JSON pages because Cassandra reads them out of token order.
 
 ## Count matches
 

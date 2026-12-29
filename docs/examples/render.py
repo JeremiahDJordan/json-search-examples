@@ -17,6 +17,8 @@ fixes = {
     'dollar': 'Rename that field before writing.',
     'limit': 'Add LIMIT to the SELECT. Use a filter alone to count.',
     'annlimit': 'Set a CQL LIMIT from 1 to 1,000.',
+    'rerank': 'Set rerank_k to at least LIMIT or leave it unset.',
+    'pruning': 'Omit use_pruning for a JSON search, even when the value is false.',
     'twoorders': 'Remove sort from the expression when using ORDER BY embedding ANN OF.',
     'badvector': 'Check the embedding model and dimension.',
     'candidates': 'Raise candidates to LIMIT or omit candidates.',

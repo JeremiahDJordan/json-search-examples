@@ -27,12 +27,7 @@ INSERT INTO guide.books (id,doc,embedding) VALUES
 
 ## Bind the vector in CQL
 
-Use `ORDER BY embedding ANN OF` for approximate nearest neighbors. In a prepared statement, bind a JSON string to the first marker and a list of floats to the second. The driver sends the list as a CQL `vector<float, 3>`, just as it does on an insert.
-
-```cql
-SELECT id, doc FROM guide.books WHERE expr(by_book, ?)
-ORDER BY embedding ANN OF ? LIMIT 3;
-```
+Use `ORDER BY embedding ANN OF` for approximate nearest neighbors. In a prepared statement, bind the expression as a JSON string and the vector as a list of floats. The driver sends the list as a CQL `vector<float, 3>`, just as it does on an insert.
 
 Use `'{}'` to search all documents. Rows without a live vector do not qualify. The three books nearest to the walking vector are *River Trails*, *Coast Paths* and *Dune Tracks*.
 
@@ -69,13 +64,24 @@ id
 
 <!-- end -->
 
-Set `LIMIT` from 1 through 1,000. The entire result arrives in one page even if the driver requests fewer rows.
+Set `LIMIT` from 1 through 1,000. Vector searches return a single page even if the driver requests fewer rows. The [page weight limit](04-sorting.md#read-a-page) can cut that page short.
 
 ## Choose candidates
 
 The optional `rerank_k` in `WITH ann_options` sets how many candidate vectors to compare. Choose a value from `LIMIT` through 1,000 or omit the clause to let Cassandra choose. The example above asks for 20 candidates and returns up to three books.
 
-Write `rerank_k` as an integer literal. A bind marker here causes a syntax error. If the application needs several candidate counts, prepare a statement for each. The `use_pruning` option is unsupported.
+Prepare this statement once to vary both counts between searches. Keep the option name in the CQL and bind its value as an `int`.
+
+<!-- example ann.cql#0 -->
+
+```cql
+SELECT id FROM guide.books WHERE expr(by_book, ?)
+ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?};
+```
+
+<!-- end -->
+
+For the river search, bind `'{"filter":{"tags":"river"}}'`, `[1.0, 0.0, 0.0]`, `3` and `20`, in that order. The [Python example](#combine-words-and-meaning) binds the candidate count with a fixed limit. JSON searches do not support `use_pruning`.
 
 A larger candidate count can improve recall at a cost in work. It changes nothing when all eligible vectors are compared. Test with questions whose expected hits you know.
 
@@ -160,11 +166,11 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
-def retrieve(session, text, nearest, question, embedding, filters):
+def retrieve(session, text, nearest, question, embedding, filters, candidates):
     expr = {'filter': filters} if filters else {}
     sort = {'$search': {'path': ['title', 'summary'], 'query': question}}
     text_query = text.bind((json.dumps({**expr, 'sort': sort}, allow_nan=False),))
-    vector_query = nearest.bind((json.dumps(expr, allow_nan=False), embedding))
+    vector_query = nearest.bind((json.dumps(expr, allow_nan=False), embedding, candidates))
     words = list(read(session, text_query))
     near = list(read(session, vector_query))
     docs = {row.id: json.loads(row.doc) for row in words + near}
@@ -179,9 +185,9 @@ if __name__ == '__main__':
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) LIMIT 5')
         nearest = session.prepare(
             'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
-            'ORDER BY embedding ANN OF ? LIMIT 5')
+            "ORDER BY embedding ANN OF ? LIMIT 5 WITH ann_options = {'rerank_k': ?}")
         for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
-                                 {'price': {'$lte': 24}}):
+                                 {'price': {'$lte': 24}}, candidates=20):
             print(key, doc['title'])
 ```
 

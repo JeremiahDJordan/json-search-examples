@@ -51,6 +51,8 @@ Use comma-separated paths such as `edition.year`. Spaces around entries are trim
 | `vector_column` · `embedding` | The only regular float vector | Choose a column for `$vector` if several exist. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
 | `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
 
+Cassandra counts JSON indexes and storage-attached indexes together, both per table (`sai_indexes_per_table`) and across all keyspaces (`sai_indexes_total`). Each has a `_warn_threshold` and a `_fail_threshold`. The `books` table counts twice, once for `by_book` and once for `by_embedding`. Allow for a third index during a replacement.
+
 There is no `ALTER INDEX`. To keep searches running, build a second index on the same column with a different name and options. [Wait for the build](09-reference.md#permissions-and-index-builds) on every node, switch the index name in application queries, then drop the old index. Both consume space and receive writes until then. `IF NOT EXISTS` leaves existing options unchanged.
 
 ## One partition per tenant

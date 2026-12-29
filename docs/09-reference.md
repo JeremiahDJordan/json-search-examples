@@ -42,12 +42,19 @@ Empty or omitted filters and empty conjunctions accept every valid document. Emp
 
 ## Vector order in CQL
 
+<!-- example ann.cql#1 -->
+
 ```cql
-SELECT id, doc FROM guide.books WHERE expr(by_book, ?)
-ORDER BY embedding ANN OF ? LIMIT 10 WITH ann_options = {'rerank_k': 20};
+SELECT id FROM guide.books WHERE expr(by_book, :expression)
+ORDER BY embedding ANN OF :embedding LIMIT :rows_wanted
+WITH ann_options = {'rerank_k': :k};
 ```
 
-Bind a filter expression or `'{}'`, then a vector matching the indexed column. Omit JSON `sort` and `candidates`. Set `LIMIT` from 1 to 1,000 and optionally `rerank_k` to an integer literal from `LIMIT` to 1,000. `use_pruning` is unsupported. Both [vector forms](06-vectors.md#bind-the-vector-in-cql) return one page regardless of fetch size.
+<!-- end -->
+
+Bind a filter expression or `'{}'` to `:expression` and a vector matching the indexed column to `:embedding`. Omit JSON `sort` and `candidates`. Bind an integer from 1 to 1,000 to `:rows_wanted` and an integer from that limit to 1,000 to `:k`.
+
+Use a literal, a named marker or [a positional marker](06-vectors.md#choose-candidates) for the value of `rerank_k` (CQL `int`). Omit the option or leave its marker unset for automatic selection. A null value is invalid. CQL also accepts markers for `use_pruning` (boolean), but a JSON search rejects either boolean value. Both vector forms return [one page](04-sorting.md#read-a-page) regardless of fetch size.
 
 ## Operators
 
@@ -87,7 +94,7 @@ Both analyzer options apply across the index. Built-ins include `standard`, `sim
 | Expression | 65,501 bytes, version 1, 64 field operators, 256 filter objects, 16 nested logical groups, 1,000 values per list |
 | Index | 64 analyzed fields including extra fields for typing |
 | Sort | One path, first 256 UTF-8 bytes of strings. Text and vector sorts require CQL LIMIT 1–1,000. Vector candidates default to automatic and accept LIMIT through 1,000. |
-| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Longer tokens are skipped at indexing and refused at query time. |
+| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
 | Word options | Prefix and fuzzy off by default. Final prefix needs two characters. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
 | `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
 | String patterns | Up to 1,000 characters for LIKE and 1–64 for whole-value fuzzy. Empty or percent-only LIKE and overly complex patterns are refused. |
@@ -97,6 +104,8 @@ Both analyzer options apply across the index. Built-ins include `standard`, `sim
 In addition to `SELECT`, a masked document column requires `SELECT_MASKED` or `UNMASK` on the table for every `expr` read, even when selecting only IDs. Restricting a masked partition key, including through `_id`, or ranking by a masked vector requires the same permission. Otherwise Cassandra denies the read.
 
 Validate old JSON before building. Invalid rows can remain unreadable through the index. Wait for schema agreement and the build on every node before [switching indexes](02-index.md#choose-options). Too few ready replicas for the chosen consistency can cause a read failure with reason 503 (`INDEX_BUILD_IN_PROGRESS`) or 6 (`INDEX_NOT_AVAILABLE`). Vector queries also need a ready vector SAI or can fail with reason 6.
+
+When importing SSTables, `nodetool import --require-index-components` (or `-ri`) requires a complete set of files for each JSON index on the table. If you see `Missing JSON index to import for index`, include the missing files with the SSTable before retrying.
 
 ## Consistency and changes
 
@@ -168,6 +177,8 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
 | `A sort by the score of a text needs a LIMIT of at most 1000 rows. It can't be used with COUNT(*) or another aggregate, which reads all rows whatever the LIMIT of the query is` | Add LIMIT to the SELECT. Use a filter alone to count. |
 | `An ORDER BY with ANN OF needs a LIMIT of at most 1000` | Set a CQL LIMIT from 1 to 1,000. |
+| `Invalid rerank_k value 2 greater than 0 and less than limit 3` | Set rerank_k to at least LIMIT or leave it unset. |
+| `A query on a JSON index doesn't support the ANN option use_pruning` | Omit use_pruning for a JSON search, even when the value is false. |
 | `The query has two orders: "sort" in the expression, and ORDER BY` | Remove sort from the expression when using ORDER BY embedding ANN OF. |
 | `$vector has 2 numbers, but the vectors in column embedding have 3` | Check the embedding model and dimension. |
 | `The query has a LIMIT of 3 and needs at least as many candidates, not 2` | Raise candidates to LIMIT or omit candidates. |

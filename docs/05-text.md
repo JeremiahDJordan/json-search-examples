@@ -17,6 +17,8 @@ id
 
 <!-- end -->
 
+Check write warnings for `over the max term size`. If a word from `text_paths` exceeds 1,024 UTF-8 bytes after analysis, Cassandra stores the document and indexes the other words. The long word is missing from word searches. This can happen with the `keyword` analyzer, which treats a whole string as one word.
+
 ## Filter or rank
 
 Use `$match` to require words while keeping another order, such as price. By default **all** analyzed words must occur. A comma-separated list lets words occur in different fields. Book 1 has *river* in its title and *walk* in its summary.

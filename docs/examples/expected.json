@@ -76,6 +76,8 @@
   "pinned": "id\n1",
   "annlimit": "An ORDER BY with ANN OF needs a LIMIT of at most 1000",
   "twoorders": "The query has two orders: \"sort\" in the expression, and ORDER BY",
+  "rerank": "Invalid rerank_k value 2 greater than 0 and less than limit 3",
+  "pruning": "A query on a JSON index doesn't support the ANN option use_pruning",
   "filters": [
     "1",
     "1, 3",
