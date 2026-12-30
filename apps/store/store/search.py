@@ -140,7 +140,7 @@ def facets(db, q, selection, sku, groups):
 
 def hybrid(db, q, selection):
     text = db.top(expression(q, selection, "relevance", meaning=True), 60)
-    nearest = db.nearest(filters(selection), db.encoder.query(q).tolist(), limit=60, rerank_k=120)
+    nearest = db.nearest(filters(selection), db.encoder.query(q).tolist(), limit=60, rerank_k=300)
 
     # Reciprocal rank fusion gives each list an equal vote, independent of the score scale.
     scores = Counter()

@@ -301,7 +301,7 @@ def test_vectors_and_hybrid_pages(shops):
         one = search(first, **args)
         meaning = one["trace"][1]
         assert meaning["cql"] == similar["cql"]
-        assert meaning["values"][2:] == [60, 120]
+        assert meaning["values"][2:] == [60, 300]
         assert meaning["rows"] == 60
         assert meaning["values"][0] == {"filter": {"in_stock": True}}
         assert len(meaning["values"][1]) == 384
