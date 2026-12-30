@@ -327,3 +327,31 @@ WHERE expr(by_ref, '{"filter":{"ref":"550e8400-e29b-41d4-a716-446655440000"}}');
 -- countindex
 SELECT count(*) FROM guide.books
 WHERE expr(by_book, '{"filter":{"tags":"walk","price":{"$lte":25}}}');
+
+-- collectmatch
+SELECT id FROM guide.notes
+WHERE expr(by_note, '{"filter":{"all":{"$match":"river tarp"}}}');
+
+-- exactedits
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"mp","fuzzy":{"exactEdits":true}}}},"sort":{"price":1}}');
+
+-- perpath
+SELECT id FROM guide.people
+WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith"}}}') LIMIT 2;
+
+-- crossfields
+SELECT id FROM guide.people
+WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"cross_fields"}}}') LIMIT 2;
+
+-- twosort
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"price":1,"title":1}}') LIMIT 5;
+
+-- shoplist
+SELECT id FROM guide.listings
+WHERE expr(by_listing, '{"sort":{"inStock":-1,"price":{"order":"asc","missing":"_last"},"name":1}}');
+
+-- channelmsg
+SELECT sent FROM guide.messages WHERE channel = 'news'
+AND expr(by_message, '{"filter":{"text":{"$match":"sale"}},"sort":{"$key.sent":-1}}') LIMIT 2;

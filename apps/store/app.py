@@ -44,7 +44,8 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS gear (id text PRIMARY KEY, doc text, embedding vector<float, 384>)",
     """CREATE CUSTOM INDEX IF NOT EXISTS gear_search ON gear (doc)
        USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {
-           'text_paths': 'name, brand, tags, subcategory, description',
+           'text_paths': 'name, brand, all',
+           'sources.all': 'name, brand, tags, subcategory, description',
            'typing_paths': 'name, brand', 'index_analyzer': 'english',
            'pattern_paths': 'sku'}""",
     """CREATE CUSTOM INDEX IF NOT EXISTS gear_vectors ON gear (embedding)

@@ -12,8 +12,12 @@ from fastapi import HTTPException
 
 from store.data import BRANDS, CATEGORY_LABELS, COLORS, SIZES
 
-SORT = {"price_asc": {"price": 1}, "price_desc": {"price": -1}, "newest": {"created_at": -1}, "rating": {"rating": -1}}
-WEIGHTS = {"name": 4, "brand": 2.5, "tags": 2, "subcategory": 1.5, "description": 1}
+SORT = {
+    "price_asc": {"price": 1, "rating": -1},
+    "price_desc": {"price": -1, "rating": -1},
+    "newest": {"created_at": -1},
+    "rating": {"rating": -1, "review_count": -1},
+}
 FUZZY = {"maxEdits": 2, "prefixLength": 1}
 BANDS = {"Under $50": (None, 50), "$50 to under $120": (50, 120),
          "$120 to under $250": (120, 250), "$250+": (250, None)}
@@ -66,9 +70,9 @@ def expression(q, selection, sort, sku=None, meaning=False):
     elif q:
         words = {"query": q, "matchCriteria": "any" if meaning else "all", "fuzzy": FUZZY}
         if sort == "relevance":
-            order = {"$search": {**words, "path": WEIGHTS}}
+            order = {"$search": {**words, "path": "all"}}
         else:
-            where[", ".join(WEIGHTS)] = {"$match": words}
+            where["all"] = {"$match": words}
     return {"filter": where, "sort": order} if where else {"sort": order}
 
 

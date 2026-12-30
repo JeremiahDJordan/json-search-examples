@@ -218,6 +218,13 @@ def test_pages_survive_a_restart(shops):
         two = search(restarted, q=typo, cursor=one["next_cursor"])
     assert not two["next_cursor"]
     assert len({item["sku"] for item in one["products"] + two["products"]}) == 26
+    def sort_key(product, sort):
+        if sort == "newest":
+            return (-product["created_at"]["$date"],)
+        if sort == "rating":
+            return (-product["rating"], -product["review_count"])
+        return (product["price"] if sort == "price_asc" else -product["price"], -product["rating"])
+
     for sort in ("price_asc", "price_desc", "newest", "rating"):
         args = dict(q=typo, page_size=7, sort=sort, include_facets=False)
         rows = []
@@ -226,8 +233,18 @@ def test_pages_survive_a_restart(shops):
             rows.extend(page["products"])
             args["cursor"] = page["next_cursor"]
         assert not page["next_cursor"] and len(rows) == len({p["sku"] for p in rows}) == 26
-        values = [p["created_at"]["$date"] if sort == "newest" else p["rating" if sort == "rating" else "price"] for p in rows]
-        assert values == sorted(values, reverse=sort != "price_asc")
+        keys = [sort_key(p, sort) for p in rows]
+        assert keys == sorted(keys)
+
+    # Full-catalog ties break by the secondary field (review_count for rating, rating for price).
+    for sort in ("rating", "price_asc", "price_desc"):
+        items = search(first, sort=sort, groups="", page_size=48)["products"]
+        keys = [sort_key(p, sort) for p in items]
+        assert len(items) == 48 and keys == sorted(keys)
+        if sort == "rating":
+            assert len({p["rating"] for p in items}) == 1 and len({p["review_count"] for p in items}) > 1
+        elif sort == "price_asc":
+            assert any(a["price"] == b["price"] and a["rating"] > b["rating"] for a, b in zip(items, items[1:]))
 
 
 def test_live_inventory(shops):

@@ -12,7 +12,7 @@ check('python', 'java', 'node')
 
 from cassandra import ConsistencyLevel, InvalidRequest, ReadFailure
 from cassandra.cluster import NoHostAvailable
-from cassandra.protocol import OverloadedErrorMessage
+from cassandra.protocol import ConfigurationException, OverloadedErrorMessage
 from cassandra.query import SimpleStatement, UNSET_VALUE
 
 ROOT = Path(__file__).resolve().parent
@@ -162,14 +162,108 @@ def run(session):
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"sort":{"$search":{"path":["title","tags"],"query":"the run trail-10","matchCriteria":"all"}}}\') LIMIT 3')] == [1]
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"title,tags":{"$match":"the and"}}}\')')] == []
-    for bad in ('{"filter":{"$not":{"title":{"$fuzzy":"River"}}}}',
-                '{"filter":{"$nor":[{"title":{"$fuzzy":"River"}}]}}'):
-        try:
-            session.execute(f"SELECT id FROM guide.books WHERE expr(by_book, '{bad}')")
-        except InvalidRequest as error:
-            assert "can't be negated" in str(error), error
-        else:
-            raise AssertionError(f'accepted negated fuzzy: {bad}')
+    # $fuzzy works under $not and $nor
+    for negated in (
+        '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$fuzzy":{"value":"River Trials","maxEdits":1}}}}}',
+        '{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"title":{"$fuzzy":{"value":"River Trials","maxEdits":1}}}]}}',
+    ):
+        assert sorted(r.id for r in session.execute(
+            f"SELECT id FROM guide.books WHERE expr(by_book, '{negated}')")) == [2, 3]
+    # exactEdits: short words in $match, $search and $fuzzy
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"mp","fuzzy":{}}}}}\')')) == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"mp","fuzzy":{"exactEdits":true}}}}\') LIMIT 5')] and \
+        sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"mp","fuzzy":{"exactEdits":true}}}}\') LIMIT 5')) == [7, 17, 29]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"rvr","fuzzy":{}}}}}\')')) == []
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"rvr","fuzzy":{"exactEdits":true}}}}}\')')) == [1, 3]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"rvr","fuzzy":{"exactEdits":true}}}}\') LIMIT 5')) == [1, 3]
+    # One-character word still allows no edits because at least one character must stay
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"r","fuzzy":{"exactEdits":true,"prefixLength":0}}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"tags":{"$fuzzy":{"value":"sa","exactEdits":false}}}}\')')) == []
+    assert 4 in [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"tags":{"$fuzzy":{"value":"sa","exactEdits":true}}}}\')')]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"tags":{"$fuzzy":{"value":"s","exactEdits":true,"prefixLength":0}}}}\')')) == []
+    # Collecting path (guide.notes): cross-source match, ranked search, phrase boundary, any-word
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.notes WHERE expr(by_note, \'{"sort":{"$search":{"path":"all","query":"river tarp","matchCriteria":"all"}}}\') LIMIT 5')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$phrase":"dry shelter"}}}\')')] == [1]
+    assert list(session.execute(
+        'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$phrase":{"query":"camp dry","slop":5}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$phrase":{"query":"walk camp","slop":5}}}}\')')) == []
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$match":{"like":"%"}}}}\')')) == [1, 2, 3]
+    # Rarity across fields (guide.people): default / explicit best_fields_per_word vs cross_fields
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"best_fields_per_word"}}}\') LIMIT 2')] == [2, 1]
+    assert out['perpath'] != out['crossfields']
+    # Multi-field sort: missing options in both directions, null tie, pages of 2 over ties, 8 fields, key columns
+    for order_opt, missing_opt, title_dir, expected_ids in [
+        ('asc', '_first', 1, [3, 1, 2]),
+        ('asc', '_first', -1, [1, 3, 2]),
+        ('asc', '_last', 1, [2, 3, 1]),
+        ('asc', '_last', -1, [2, 1, 3]),
+        ('desc', '_first', 1, [3, 1, 2]),
+        ('desc', '_first', -1, [1, 3, 2]),
+        ('desc', '_last', 1, [2, 3, 1]),
+        ('desc', '_last', -1, [2, 1, 3]),
+    ]:
+        expr = json.dumps({
+            'filter': {'_id': {'$in': [1, 2, 3]}},
+            'sort': {'sale': {'order': order_opt, 'missing': missing_opt}, 'title': title_dir},
+        })
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.books WHERE expr(by_book, %s)', (expr,))] == expected_ids, (order_opt, missing_opt, title_dir)
+    # Default order in long form is asc; empty object is asc with default missing order (absent, null, 15)
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":{}}}\')')] == [3, 1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":{"order":"desc"}}}\')')] == [2, 1, 3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":{"missing":"_last"},"title":-1}}\')')] == [2, 1, 3]
+    # Pages of 2 over ties (guide.listings and guide.books)
+    def paged_ids(cql, fetch_size=2):
+        stmt = SimpleStatement(cql, fetch_size=fetch_size)
+        rows, pages, state = [], 0, None
+        while True:
+            page = session.execute(stmt, paging_state=state)
+            pages += 1
+            rows.extend(r[0] for r in page.current_rows)
+            state = page.paging_state
+            if not state:
+                return rows, pages
+    listing_rows, listing_pages = paged_ids(queries['shoplist'], fetch_size=2)
+    assert listing_rows == [2, 1, 4, 3, 5, 6] and listing_pages >= 3, (listing_rows, listing_pages)
+    tie_rows, tie_pages = paged_ids(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"price":25},"sort":{"price":-1,"title":1}}\')',
+        fetch_size=2)
+    assert tie_rows == [32, 11, 22] and tie_pages >= 2, (tie_rows, tie_pages)
+    # 8 sort fields accepted
+    eight = json.dumps({'sort': {f'f{i}': 1 if i % 2 == 0 else -1 for i in range(8)}})
+    assert len(list(session.execute('SELECT id FROM guide.books WHERE expr(by_book, %s) LIMIT 3', (eight,)))) == 3
+    # Key column as second field (paged) and first on named partitions
+    key_asc, _ = paged_ids(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"price":25},"sort":{"price":1,"$key.id":1}}\')',
+        fetch_size=2)
+    key_desc, _ = paged_ids(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"price":25},"sort":{"price":1,"$key.id":-1}}\')',
+        fetch_size=2)
+    assert key_asc == [11, 22, 32] and key_desc == [32, 22, 11], (key_asc, key_desc)
+    msg_asc, msg_pages = paged_ids(
+        "SELECT sent FROM guide.messages WHERE channel IN ('news','alerts') "
+        "AND expr(by_message, '{\"filter\":{\"text\":{\"$match\":\"sale\"}},\"sort\":{\"$key.sent\":1}}')",
+        fetch_size=2)
+    assert [str(t) for t in msg_asc] == [
+        '2025-05-01 09:00:00', '2025-05-02 08:15:00', '2025-05-03 14:00:00', '2025-05-04 07:00:00'] and msg_pages >= 2
     # Phrases: slop one too small, swapped words, stop word gap, array boundary, negation, limits
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"summary":{"$phrase":{"query":"safe route","slop":0}}}}\')')] == []
@@ -272,6 +366,31 @@ def run(session):
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$objectId":"0123456789abcdef01234567"},"$lt":"z"}}}}\')', 'The bounds have different types'),
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"$lt":{"$objectId":"0123456789abcdef01234567"}}}}}\')', 'The bounds have different types'),
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$date":1000},"$lt":2000}}}}\')', 'The bounds have different types'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$fuzzy":{"value":"ab","exactEdits":1}}}}\')', 'Not a boolean'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"ab","fuzzy":{"exactEdits":1}}}}}\')', 'Not a boolean'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"ab","fuzzy":{"exactEdits":1}}}}\') LIMIT 3', 'Not a boolean'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":"other"}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":true}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":null}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"filter":{"first":{"$match":{"query":"robin","type":"cross_fields"}}}}\')', 'Unknown key'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","rarityPerPath":true}}}\') LIMIT 2', 'Unknown key'),
+        # Multi-field sort, missing options and key column refusals
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1}}\')', 'More than 8 sort fields'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"price":-1}}\')', 'Duplicate member name'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"river"},"price":1}}\') LIMIT 3', 'A sort by text score cannot have other fields'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$vector":[1,0,0]}}\') LIMIT 3', 'A sort by $vector cannot have other fields'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":{"order":"up"}}}\')', "Expected 'asc' or 'desc'"),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":{"missing":"0"}}}\')', "Expected '_first' or '_last'"),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":{"missing":0}}}\')', "Expected '_first' or '_last'"),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":{"other":1}}}\')', 'Unknown sort option'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$key.id":{"missing":"_last"}}}\')', 'A key column always has a value'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$key.doc":1}}\')', 'Unknown key column'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$key.missing":1}}\')', 'Unknown key column'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$key.":1}}\')', 'Expected one column name after $key.'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"$key.a.b":1}}\')', 'Expected one column name after $key.'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$key.id":1}}\')', 'starts with a partition key column'),
+        ('SELECT sent FROM guide.messages WHERE expr(by_message, \'{"sort":{"$key.sent":-1}}\')', 'starts with a clustering column needs named partitions'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"_id":1}}\')', 'a sort on _id'),
     ]:
         try:
             session.execute(cql)
@@ -446,8 +565,93 @@ def run(session):
         assert [str(r.id) for r in session.execute(
             'SELECT id FROM guide.uuid_ids WHERE expr(by_uuid_id, %s)',
             (json.dumps({'filter': {'_id': uid, 'ref': uid}}),))] == []
+
+        session.execute('CREATE TABLE IF NOT EXISTS guide.collect_extra (id int PRIMARY KEY, doc text)')
+        wait_schema('collect_extra')
+        for opts, expected_error in [
+            ("{'text_paths':'title','sources.all':'title'}", 'must be in text_paths'),
+            ("{'text_paths':'all','sources':'title'}", 'sources'),
+            ("{'text_paths':'all','sources.all':''}", 'Empty or repeated path'),
+            ("{'text_paths':'all','sources.all':'title,title'}", 'Empty or repeated path'),
+            ("{'text_paths':'all','sources.all':'*'}", 'wildcard'),
+            ("{'text_paths':'all.*','sources.all.*':'title'}", "can't have sources"),
+            ("{'text_paths':'all','sources.all':'title','typing_paths':'all'}", "can't be in typing_paths"),
+            ("{'text_paths':'all','sources.all':'all'}", 'has sources itself'),
+            ("{'text_paths':'all,more','sources.all':'more','sources.more':'title'}", 'has sources itself'),
+            ("{'text_paths':'all','sources.all':'attr.*,attr.color'}", "can't stand for"),
+            ("{'text_paths':'attr.all','sources.attr.all':'attr.*'}", "can't stand for"),
+        ]:
+            try:
+                session.execute(
+                    f"CREATE CUSTOM INDEX bad_collect ON guide.collect_extra (doc) USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {opts}"
+                )
+            except (InvalidRequest, ConfigurationException) as error:
+                assert expected_error in str(error), (opts, error)
+            else:
+                raise AssertionError(f'accepted invalid collecting options: {opts}')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_collect_extra ON guide.collect_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'all,title,stems',"
+            "'sources.all':'title,body,price,ok,time,id,tags,attr.*',"
+            "'sources.stems':'title','index_analyzer.stems':'english'}"
+        )
+        wait_schema('collect_extra', 'by_collect_extra')
+        oid = '0123456789abcdef01234567'
+        cuuid = 'cafe1234-0000-4000-8000-0000000000ab'
+        for row_id, doc in [
+            (1, '{"title":"Running red","price":12.50,"ok":true}'),
+            (2, f'{{"price":[1e3],"time":{{"$date":1583064000000}},"id":{{"$uuid":"{cuuid}"}},"tags":[{{"$objectId":"{oid}"}},{{"$binary":"QUJD"}}]}}'),
+            (3, '{"attr":{"a":"shoe","c":{"d":"deep"}},"tags":[["nested"]]}'),
+            (4, '{"all":"blue","title":null}'),
+        ]:
+            session.execute('INSERT INTO guide.collect_extra (id, doc) VALUES (%s, %s)', (row_id, doc))
+        # Second analyzer on one source
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"stems":{"$match":"run"}}}\')')] == [1]
+        assert list(session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"run"}}}\')')) == []
+        # Numbers as written, boolean, ISO 8601 date, UUID, objectId; skips $binary, nested array, deep object
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"12.50 true"}}}\')')] == [1]
+        assert list(session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"12.5"}}}\')')) == []
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"1e3"}}}\')')] == [2]
+        assert list(session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"1000"}}}\')')) == []
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$phrase":"2020-03-01T12:00:00Z"}}}\')')] == [2]
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"cafe1234"}}}\')')] == [2]
+        assert [r.id for r in session.execute(f'SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{{"filter":{{"all":{{"$match":"{oid}"}}}}}}\')')] == [2]
+        for skipped in ('QUJD', 'deep', 'nested'):
+            assert list(session.execute(f'SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{{"filter":{{"all":{{"$match":"{skipped}"}}}}}}\')')) == []
+        # Same-name member: value filter reads it, text search ignores it
+        assert [r.id for r in session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":"blue"}}\')')] == [4]
+        assert list(session.execute('SELECT id FROM guide.collect_extra WHERE expr(by_collect_extra, \'{"filter":{"all":{"$match":"blue"}}}\')')) == []
+
+        # Clustering column stored descending: 1 is still ascending by CQL type
+        session.execute(
+            'CREATE TABLE IF NOT EXISTS guide.desc_msgs '
+            '(channel text, sent int, doc text, PRIMARY KEY (channel, sent)) '
+            'WITH CLUSTERING ORDER BY (sent DESC)'
+        )
+        wait_schema('desc_msgs')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_desc_msg ON guide.desc_msgs (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex'"
+        )
+        wait_schema('desc_msgs', 'by_desc_msg')
+        for seq in (1, 2, 3, 4):
+            session.execute(
+                'INSERT INTO guide.desc_msgs (channel, sent, doc) VALUES (%s, %s, %s)',
+                ('news', seq, json.dumps({'n': seq})),
+            )
+        desc_asc, asc_pages = paged_ids(
+            "SELECT sent FROM guide.desc_msgs WHERE channel = 'news' "
+            "AND expr(by_desc_msg, '{\"sort\":{\"$key.sent\":1}}')",
+            fetch_size=2)
+        desc_desc, desc_pages = paged_ids(
+            "SELECT sent FROM guide.desc_msgs WHERE channel = 'news' "
+            "AND expr(by_desc_msg, '{\"sort\":{\"$key.sent\":-1}}')",
+            fetch_size=2)
+        assert desc_asc == [1, 2, 3, 4] and asc_pages >= 2, (desc_asc, asc_pages)
+        assert desc_desc == [4, 3, 2, 1] and desc_pages >= 2, (desc_desc, desc_pages)
     finally:
-        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids'):
+        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs'):
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
     # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters
     count_queries = [
@@ -463,12 +667,16 @@ def run(session):
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"summary\":{\"$match\":{\"like\":\"%light%\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"%\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"rivver\",\"fuzzy\":{}}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"mp\",\"fuzzy\":{\"exactEdits\":true}}}}}')",
+        "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"all\":{\"$match\":\"river tarp\"}}}')",
+        "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"$not\":{\"all\":{\"$match\":\"river\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$or\":[{\"price\":12},{\"price\":24}]}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"tags\":\"walk\"}}}')",
         "SELECT count(*) FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":41}}}}')",
         # Still reads rows
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$like\":\"River %\"}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":\"river trails\"}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"location\":{\"$geoWithin\":{\"circle\":{\"center\":{\"lat\":52.37,\"lon\":4.9},\"radius\":2000}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":[\"walk\",\"river\"]}}')",

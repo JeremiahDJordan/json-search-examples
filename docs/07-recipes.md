@@ -94,7 +94,7 @@ This reads whole documents. For a large catalog, consider maintaining counts for
 
 ## Latest books for a tenant
 
-The [shelf layout](02-index.md#one-partition-per-tenant) uses a numeric publication sequence. Get the authorized tenant from the session, bind it as the partition key, then choose the highest sequence numbers from matching books. This finds three bird guides on the north shelf.
+The [shelf layout](02-index.md#one-partition-per-tenant) uses a numeric publication sequence. Get the authorized tenant from the session, bind it as the partition key, then choose the highest sequence numbers from matching books. When the ordering value is already a clustering column (such as a message timestamp), sort directly by [`$key.<column>`](04-sorting.md#sort-by-key-columns) on named partitions instead of copying it into the document. This finds three bird guides on the north shelf.
 
 <!-- example latest -->
 

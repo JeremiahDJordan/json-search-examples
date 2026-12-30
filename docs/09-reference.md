@@ -29,15 +29,18 @@ member     = path: literal | path: { one or more tests }
            | paths: { $phrase: phrase }
            | $and: array of filters | $or: array of filters | $nor: array of filters | $not: filter
 test       = operator: operand
-order      = {} | { path: 1 or -1 } | { text-path: string }
+order      = {} | { one to eight field-orders } | { text-path: string }
            | { $search: search } | { $vector: vector }
+field-order = sort-field: 1 or -1
+            | sort-field: { [order: "asc" or "desc"], [missing: "_first" or "_last"] }
+sort-field = path | $key.column
 words      = string | { query: string, [word options] }
 word-pattern = { like: string, [escape: string] }
 phrase     = string | { query: string, [slop: integer] }
-search     = { path: fields, query: string, [word options], [maxExpansions: integer] }
+search     = { path: fields, query: string, [type: "best_fields_per_word" or "cross_fields"], [word options], [maxExpansions: integer] }
 fields     = text-path | array of text-paths | object of text-paths and weights
 word options = [matchCriteria: "all" or "any"], [prefix: boolean], [fuzzy: edits]
-edits      = { [maxEdits: integer], [prefixLength: integer] }
+edits      = { [maxEdits: integer], [prefixLength: integer], [exactEdits: boolean] }
 vector     = array of numbers | { $binary: base64 string }
 ```
 
@@ -71,7 +74,7 @@ Use a literal, a named marker or [a positional marker](06-vectors.md#choose-cand
 | `$exists` | Boolean. Null counts as present. |
 | `$and`, `$or`, `$nor`, `$not` | All filters, any filter, none of the filters, or one inverted filter. Negating a range reverses its comparison and still requires a value of that type. |
 | `$like`, `$escape` | Whole-string wildcard pattern and optional one-character escape. |
-| `$fuzzy` | Whole string, or an object with `value` and optional edit settings. Cannot be negated. |
+| `$fuzzy` | Whole string, or an object with `value` and optional edit settings (`maxEdits`, `prefixLength`, `exactEdits`). Works under `$not` and `$nor`. |
 | `$match` | Analyzed words (defaults to all) or a word pattern (`like` and optional `escape`; `"%"` matches any indexed word). Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
 | `$phrase` | Analyzed words in order at one of the listed paths, with optional `slop` (0–100). Must be the only operator in its object. Under `$not` or `$nor`, also matches documents without text at the path. |
 | `$search` | Sort by word score. Defaults to any. |
@@ -85,10 +88,11 @@ See [worked filters](03-filters.md), [all index options and defaults](02-index.m
 - Test `_id` for equality, membership or existence. Ranges require text, ASCII, numeric, boolean or timestamp keys. No null, subpath, array test, `$elemMatch`, pattern or sort.
 - At the document root, `$vector`, `$vectorize` and `$lexical` allow only existence checks. A document member named `$vector` does not populate the vector column.
 - Single-member extended values include `$date` (integer milliseconds), `$uuid` (hyphenated UUID) and `$objectId` (24 hex digits). Each is a [type of its own](03-filters.md#dates-uuids-and-object-ids), distinct from strings. A `$binary` literal is refused in filters. In a `$vector` sort it holds the [query vector](06-vectors.md#put-the-vector-in-json).
+- `$key.<column>` in `sort` orders by a primary key column in CQL type order (`1` and `"asc"` are always ascending for clustering columns, even when stored descending). It can come first only when partitions are named with `=` or `IN`, and refuses `missing`.
 
 ## Analyzers
 
-`index_analyzer` and `query_analyzer` apply to all `text_paths`. Set a path’s own analyzer with a dot and the path name, such as `'index_analyzer.tags': 'whitespace'`, `'query_analyzer.body': 'english'` or `'index_analyzer.attributes.*': 'english'`. The path must be in `text_paths`. A path with its own `index_analyzer` uses it for queries too unless it also sets its own `query_analyzer`, and does not inherit the index-wide `query_analyzer`. A member listed by itself beside a wildcard path such as `attributes.*` gets its own field and analyzer. All `text_paths` can also be sorted and compared as whole values.
+`index_analyzer` and `query_analyzer` apply to all `text_paths`. Set a path’s own analyzer with a dot and the path name, such as `'index_analyzer.tags': 'whitespace'`, `'query_analyzer.body': 'english'` or `'index_analyzer.attributes.*': 'english'`. The path must be in `text_paths`. A path with its own `index_analyzer` uses it for queries too unless it also sets its own `query_analyzer`, and does not inherit the index-wide `query_analyzer`. A member listed by itself beside a wildcard path such as `attributes.*` gets its own field and analyzer. A collecting path (`sources.<path>`) uses its own analyzer on the collected values, and a collecting path with one source gives that text a second analyzer. All `text_paths` can also be sorted and compared as whole values.
 
 When one `$match` or `$search` spans paths with different query analyzers, Cassandra cuts the query with each path’s analyzer. Under `matchCriteria: "all"`, a document needs each word on at least one path in that path’s analyzed form. A word that one path’s analyzer leaves out, such as a stop word, is not required unless that analyzer leaves out every word of the query.
 
@@ -98,13 +102,13 @@ Built-ins include `standard`, `simple`, `whitespace`, `stop`, `lowercase`, `keyw
 
 | Area | Limit in this build |
 |---|---|
-| New document | 4,000,000 UTF-8 bytes, 16 nested containers including root, 2,000 object members overall, 1,000 elements per array, 10,000 indexed values, 100,000 parsed values |
+| New document | 4,000,000 UTF-8 bytes, 16 nested containers including root, 2,000 object members overall, 1,000 elements per array, 10,000 indexed values, 100,000 parsed values, 1,000,000 distinct words and pattern pieces (32,000,000 bytes). Collecting paths count their words again toward the word and byte limits, and lower the 20,000-byte unchecked size threshold used with custom analyzers or wildcard text paths. |
 | Paths and numbers | Document path up to 1,000 characters, number up to 100 characters and representable as a signed 64-bit integer or finite double |
 | Expression | 65,501 bytes, version 1, 64 field operators, 256 filter objects, 16 nested logical groups, 1,000 values per list |
-| Index | 64 analyzed fields including extra fields for typing. A path in `text_paths` (and in `typing_paths` or per-path analyzer options for it) may end in `.*` to index all direct members of an object in one field; `pattern_paths` refuses wildcards, and `*` alone or mid-path wildcards are refused. |
-| Sort | One path, first 256 UTF-8 bytes of strings. Ascending order is missing, null, numbers, strings, objects, arrays, UUIDs, object ids, booleans, dates. Text and vector sorts require CQL LIMIT 1–1,000. JSON `candidates` defaults to automatic and accepts LIMIT through 1,000. CQL `rerank_k` defaults to automatic, accepts 0 or less to turn reranking off, or at least LIMIT up to `sai_ann_rerank_k_max_value` (default 4,000). |
-| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. For a wildcard text path, queries must name one member (never `*`), scores use the combined length of all members unless a member is named separately in `text_paths`, a word and its member name together take at most 1,024 bytes in the index, and a word pattern (other than `"%"`) or fuzzy search accepts a member name of up to 499 bytes. Phrase slop 0–100. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
-| Word options | Prefix and fuzzy off by default. A final prefix after a longer word needs two characters, a query of one letter is a prefix. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). |
+| Index | 64 analyzed fields including extra fields for typing. A path in `text_paths` (and in `typing_paths` or per-path analyzer options for it) may end in `.*` to index all direct members of an object in one field; `pattern_paths` refuses wildcards, and `*` alone or mid-path wildcards are refused. `sources.<path>` collects values from listed paths (including `.*` wildcards) into one path in `text_paths`, which counts toward the 64-field limit, cannot end in `.*`, cannot be a source itself and cannot be in `typing_paths`. Inside `sources.<path>`, a wildcard cannot stand for a member listed alongside it or for a sibling collecting path. If a document has a member with the same name as a collecting path, value tests compare that member while text searches read only its sources. |
+| Sort | Up to 8 fields (document paths or `$key.<column>`) in written order, first 256 UTF-8 bytes of strings. Long form accepts `order` (`"asc"` default or `"desc"`) and `missing` (`"_first"` or `"_last"`, grouping absent and `null` together; refused on `$key.<column>`; no fallback value). Default ascending order is missing, null, numbers, strings, objects, arrays, UUIDs, object ids, booleans, dates. Ties break stably by ascending token, partition key and clustering order. A sort starting with `$key.<column>` requires named partitions (`=` or `IN`). Text-score (`$search` or path string) and `$vector` sorts cannot have other fields and require CQL LIMIT 1–1,000. JSON `candidates` defaults to automatic and accepts LIMIT through 1,000. CQL `rerank_k` defaults to automatic, accepts 0 or less to turn reranking off, or at least LIMIT up to `sai_ann_rerank_k_max_value` (default 4,000). |
+| Text | 1–16 paths, weights 0.01–100 (default 1), 512 analyzed words, 1,024 bytes per analyzed word. By default (`"type": "best_fields_per_word"`), `$search` over several paths counts how rare each word is at each path by itself (members of a wildcard path count as one path); set `"type": "cross_fields"` to use the largest of a word’s counts across all searched paths. For a wildcard text path, queries must name one member (never `*`), scores use the combined length of all members unless a member is named separately in `text_paths`, a word and its member name together take at most 1,024 bytes in the index, and a word pattern (other than `"%"`) or fuzzy search accepts a member name of up to 499 bytes. On a collecting path, phrases never cross between values or sources, and numbers (as written), booleans, ISO 8601 dates, UUIDs and object ids are indexed alongside strings. Phrase slop 0–100. Cassandra skips longer words and [warns on write](05-text.md). Queries reject them. |
+| Word options | Prefix and fuzzy off by default. A final prefix after a longer word needs two characters, a query of one letter is a prefix. Enable fuzzy with an object (`{}` for defaults). Edits 1 or 2 (default 2), protected prefix 0–20 (default 1). By default words under 3 characters allow 0 edits and words of 3–5 allow at most 1; `exactEdits` (boolean, default `false`, also in `$fuzzy`) lets short words use up to `maxEdits` edits while keeping at least one character of both words. |
 | `maxExpansions` | Only in `$search` with fuzzy or prefix enabled. Fuzzy 1–200 (default 50), prefix 1–1,000 (default 200). Defaults can shrink to fit 8,000 word and field combinations. |
 | String patterns | Up to 1,000 characters for `$like` and `$match` word patterns, and 1–64 for whole-value fuzzy. Empty or percent-only `$like`, empty `$match` patterns and overly complex patterns are refused. A `$match` pattern of `"%"` finds texts with any indexed word. |
 | Clustered tables | No static columns. Queries cannot use `DISTINCT`, `GROUP BY`, `PER PARTITION LIMIT`, clustering column restrictions or `_id`. |
@@ -183,7 +187,7 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 
 | Server message | What to do |
 |---|---|
-| `This release does not support a sort on several paths, at path 'sort'` | Choose one order or combine results in the application. |
+| `A sort by text score cannot have other fields, at path 'sort'` | Choose one order or combine results in the application. |
 | `This release does not support aggregations, at path 'aggs'` | Use CQL count(*) with a filter for each bucket. |
 | `No index analyzes the path 'tags', at path 'filter.tags.$match'` | Search an analyzed path or recreate the index with it in text_paths. |
 | `Invalid document in column doc: Member name that starts with $ at the root` | Rename that field before writing. |
@@ -201,4 +205,4 @@ See the [statements](examples/queries.cql) and [overload and cost errors](08-dri
 
 <!-- end -->
 
-Unsupported features include explicit score boosts, minimum word counts, multiple sort keys, offsets, `after` and expression-level consistency. See [paging](04-sorting.md), [client-side fusion](06-vectors.md) and [facet counts](07-recipes.md).
+Unsupported features include explicit score boosts, minimum word counts, replacement values for missing sort fields, offsets, `after` and expression-level consistency. See [paging](04-sorting.md), [client-side fusion](06-vectors.md) and [facet counts](07-recipes.md).

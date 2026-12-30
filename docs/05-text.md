@@ -138,9 +138,9 @@ WHERE expr(by_book, '{"sort":{"$search":{"path":{"title":3,"summary":1},"query":
 
 ```text
 id
+35
 23
 3
-35
 1
 2
 ```
@@ -180,6 +180,72 @@ id
 ```
 
 <!-- end -->
+
+### How rare words are counted
+
+By default (`"type": "best_fields_per_word"`, the same as omitting `"type"`), a ranked `$search` over several paths counts how rare each word is at each path by itself, so a common word that is unusual in a title counts more there. All members of a wildcard text path count as one path for this. Use this default when the fields have different roles, such as a title and a summary.
+
+When the paths are parts of one thing, such as a first and last name or a street and city, set `"type": "cross_fields"` in `$search`. Each word then shares one rarity count across all searched paths, using the largest of its counts there, so a word that is common in one part does not look artificially rare in another. If you know `cross_fields` from another search engine, the idea is the same here.
+
+In [people.cql](examples/people.cql), *Smith* is common in `last` (five rows) and appears once in `first` (row 2).
+
+<!-- example people.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.people (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_person ON guide.people (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {'text_paths':'first,last'};
+
+INSERT INTO guide.people (id,doc) VALUES (1,'{"first":"Robin","last":"Smith"}');
+INSERT INTO guide.people (id,doc) VALUES (2,'{"first":"Smith","last":"Clark"}');
+INSERT INTO guide.people (id,doc) VALUES (3,'{"first":"Robin","last":"Baker"}');
+INSERT INTO guide.people (id,doc) VALUES (4,'{"first":"Anna","last":"Smith"}');
+INSERT INTO guide.people (id,doc) VALUES (5,'{"first":"Paul","last":"Smith"}');
+INSERT INTO guide.people (id,doc) VALUES (6,'{"first":"Nora","last":"Smith"}');
+INSERT INTO guide.people (id,doc) VALUES (7,'{"first":"Owen","last":"Smith"}');
+```
+
+<!-- end -->
+
+With the default per-path rarity, searching `first` and `last` for `robin smith` ranks *Smith Clark* (row 2) above *Robin Smith* (row 1), because `smith` is rare in `first`.
+
+<!-- example perpath -->
+
+```cql
+SELECT id FROM guide.people
+WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith"}}}') LIMIT 2;
+```
+
+```text
+id
+2
+1
+```
+
+<!-- end -->
+
+With `"type": "cross_fields"`, `smith` takes its larger count across both paths, so *Robin Smith* (row 1) comes first.
+
+<!-- example crossfields -->
+
+```cql
+SELECT id FROM guide.people
+WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"cross_fields"}}}') LIMIT 2;
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+When you also want one combined field length across all parts and do not need per-path weights, use a [collecting path](#collect-several-paths).
 
 ## Search object members
 
@@ -227,11 +293,64 @@ id
 
 <!-- end -->
 
-Ranked scores under `attributes.*` use the combined length of all members in that field together. If a specific member, such as `attributes.code`, is also listed by itself in `text_paths`, that member gets its own field, analyzer and field length, and its words are omitted from `attributes.*`.
+Ranked scores under `attributes.*` use the combined length of all members in that field together, and all members count as one path for word rarity. If a specific member, such as `attributes.code`, is also listed by itself in `text_paths`, that member gets its own field, analyzer and field length, and its words are omitted from `attributes.*`.
 
 A wildcard is allowed only after a dot at the end of a path (`attributes.*`, `a.b.*`), never `*` alone, `a.*.b` or `a.*.*`. You can list `attributes.*` in `typing_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*` when it is in `text_paths`, but `pattern_paths` refuses wildcards.
 
 In the index, a word and its member name together take at most 1,024 bytes (including a 1-byte separator, so up to 1,023 UTF-8 bytes for ordinary names). Longer words are skipped on write with a warning and rejected in queries. A word pattern (other than `"%"`) or a fuzzy search accepts a member name of up to 499 bytes.
+
+## Collect several paths
+
+A path in `text_paths` can collect values from other paths through the option `sources.<path>`, so one field covers several parts of a document. The source paths do not need to be in `text_paths` themselves, and a collecting path with a single source gives that text a second analyzer (for example `english` beside `whitespace` or `standard`).
+
+<!-- example collect.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.notes (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_note ON guide.notes (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {
+    'text_paths':'title,all',
+    'sources.all':'title,body,tags,attributes.*',
+    'index_analyzer':'english'
+};
+
+INSERT INTO guide.notes (id,doc) VALUES
+(1,'{"title":"River Camp","body":"Dry shelter near the ford","tags":["walk","camp"],"attributes":{"gear":"tarp"}}');
+
+INSERT INTO guide.notes (id,doc) VALUES
+(2,'{"title":"Ridge Camp","body":"Windy ledge above timberline","tags":["camp"],"attributes":{"gear":"bivy"}}');
+
+INSERT INTO guide.notes (id,doc) VALUES
+(3,'{"title":"Trail Guide","body":"Check water crossings","tags":["walk"],"attributes":{"season":"spring"}}');
+```
+
+<!-- end -->
+
+Here `all` collects `title`, `body`, `tags` and every direct member of `attributes`. Searching `all` finds *river* from `title` and *tarp* from `attributes.gear` in one match.
+
+<!-- example collectmatch -->
+
+```cql
+SELECT id FROM guide.notes
+WHERE expr(by_note, '{"filter":{"all":{"$match":"river tarp"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+A collecting path supports `$match`, `$phrase` and ranked search (`$search` or `sort`) with its own analyzer, and counts from the index under the same rules as other text paths. It indexes strings, numbers as written (so `1000` does not find `1e3` and `12.5` does not find `12.50`), booleans (`true` and `false`), dates in ISO 8601 UTC (`2020-03-01T12:00:00Z`), UUIDs, object ids and one-level arrays of those. Nulls, `$binary` values, nested arrays and deeper objects are skipped. Each value stays separate for phrases, so no phrase crosses from one source, array element or object member into the next, even with `slop`.
+
+A collecting path fits best when a search spans the whole document with one combined length and one BM25 score across all parts, or when an `all` search must find words spread across several fields and dynamic object members (`attributes.*`) without naming each field in the query. Name separate paths in `$search` instead when fields need different weights (a collecting path scores every source equally) or when extra index space matters. Every collecting path stores another copy of its sources’ words and counts them again toward the per-document word and byte limits.
+
+A collecting path must be listed in `text_paths`. It cannot end in `.*`, cannot be a source of itself or of another collecting path, and cannot be in `typing_paths`. Inside `sources.<path>`, a wildcard such as `attributes.*` cannot stand for a member listed alongside it or for a sibling collecting path. If a document has a member with the same name as the collecting path, value filters and value sorts compare that member, while text searches on the path search only its sources.
 
 ## Complete the last word
 
@@ -272,7 +391,25 @@ id
 
 Ranked prefix and fuzzy searches choose alternative words to score. Smaller `maxExpansions` values can change the order or omit matches. Check driver warnings for skipped words or rows. A `$match` filter checks all alternatives and refuses this option.
 
-Use case-sensitive `$fuzzy` on a whole string or direct string array element. The same short-word limits apply. Edits can affect digits. Inputs over 64 characters are refused. Here *Trials* swaps two letters.
+Set `"exactEdits": true` inside `fuzzy` (in `$match` or `$search`) or inside `$fuzzy` to let short words use up to `maxEdits` edits just like longer words, as long as at least one character of both words stays unchanged. A one-character word still allows no edits, a two-character word allows at most one, and a three- to five-character word allows up to two. Without `exactEdits`, the two-letter query `mp` allows no edits and matches nothing; with it, one edit finds *Maps* in titles.
+
+<!-- example exactedits -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"mp","fuzzy":{"exactEdits":true}}}},"sort":{"price":1}}');
+```
+
+```text
+id
+29
+17
+7
+```
+
+<!-- end -->
+
+Use case-sensitive `$fuzzy` on a whole string or direct string array element. The same short-word limits and `"exactEdits": true` option apply. Edits can affect digits. Inputs over 64 characters are refused. `$fuzzy` also works under `$not` and `$nor`. Here *Trials* swaps two letters.
 
 <!-- example strings -->
 

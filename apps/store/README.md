@@ -57,7 +57,7 @@ SELECT doc FROM gear WHERE expr(gear_search, ?)
 ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}
 ```
 
-1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches across the name, brand, tags, subcategory and description. All words must match, even across fields. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character.
+1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches against the collecting path `all`, which combines `name`, `brand`, `tags`, `subcategory` and `description` into one analyzed field. All words must match, even across those sources. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character.
 
 ```json
 {
@@ -65,23 +65,23 @@ ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}
     "query": "Kestrel parkas",
     "matchCriteria": "all",
     "fuzzy": {"maxEdits": 2, "prefixLength": 1},
-    "path": {"name": 4, "brand": 2.5, "tags": 2, "subcategory": 1.5, "description": 1}
+    "path": "all"
   }}
 }
 ```
 
-Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=price_asc). The words move to a `$match` filter, leaving the single sort slot for price.
+Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=price_asc). The words move to a `$match` filter so `sort` can order by price and break ties by rating. Top-rated views order by rating and then review count.
 
 ```json
 {
   "filter": {
-    "name, brand, tags, subcategory, description": {"$match": {
+    "all": {"$match": {
       "query": "wterproof prka",
       "matchCriteria": "all",
       "fuzzy": {"maxEdits": 2, "prefixLength": 1}
     }}
   },
-  "sort": {"price": 1}
+  "sort": {"price": 1, "rating": -1}
 }
 ```
 

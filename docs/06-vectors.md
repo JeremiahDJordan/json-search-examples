@@ -143,7 +143,7 @@ id
 
 <!-- end -->
 
-For a result that can come from **either** search, run two reads. The server accepts only one sort. Use the same eligibility and access filters on both. Do not add a text score to a vector similarity. They use different scales.
+For a result that can come from **either** search, run two reads. A query cannot combine a text sort and a vector sort. Use the same eligibility and access filters on both. Do not add a text score to a vector similarity. They use different scales.
 
 ![Two independent lists contribute points to the same book. Add the points and sort the books by their totals.](fusion.svg)
 
