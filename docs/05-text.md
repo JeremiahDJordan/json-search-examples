@@ -427,7 +427,7 @@ id
 
 ## Match a pattern
 
-Use `$like` to match a whole string or array element (such as a code or title format), and `$match` with `like` to match a single analyzed word inside a text.
+Use `$like` to match a whole string or array element (such as a code or title format), and `$match` with `like` or `regex` to match a single analyzed word inside a text.
 
 Case-sensitive `$like` tests a whole string or string array element. `%` matches any number of characters and `_` one. Prefer a literal start. With a leading wildcard, `pattern_paths` can help for three consecutive literal characters or a two-character literal suffix.
 
@@ -494,6 +494,30 @@ id
 1
 2
 3
+```
+
+<!-- end -->
+
+For fuller word patterns, pass `{"regex": ...}` in `$match`, such as `{"body": {"$match": {"regex": "err(or)?[0-9]{3}"}}}`. The expression must match one whole analyzed word, never the whole string or a sequence across words, so an expression containing a space finds nothing when the analyzer splits on spaces, and `""` matches nothing. Unlike `like`, which applies the analyzer’s letter normalization to its literal characters, `regex` is compared as written against the words left by the analyzer, so with `standard` or `english`, `err.*` finds *Error* while `Err.*` finds nothing.
+
+`regex` uses the same syntax and limits as `REGEX` in CQL: `.`, `?`, `*`, `+`, `{n,m}`, `|`, `( )`, `[ ]`, `[^ ]`, `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S`, `\` escapes and `"..."` for literal text. Characters such as `^`, `$`, `@`, `#`, `&`, `~`, `<` and `>` are literal. Groups starting with `(?` (such as `(?:...)`, `(?i)` or lookarounds), backreferences and lazy quantifiers are not supported, patterns can be up to 1,000 characters, and invalid or overly complex patterns are refused.
+
+Prefer an expression starting with fixed letters. Any expression without a fixed literal start is compared against all words at the path, as `like: "%..."` is. `".*"` alone finds documents that have at least one indexed word at the path. `regex` is a filter only: it works under `$not` and `$nor` and in `count(*)`, cannot be used in `$search`, and produces no score.
+
+Here `tra(il|ck)` matches the stemmed words `trail` (*River Trails*, *Night Trails*) and `track` (*Dune Tracks*) in book titles.
+
+<!-- example wordregex -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":{"regex":"tra(il|ck)"}}},"sort":{"price":1}}');
+```
+
+```text
+id
+1
+2
+10
 ```
 
 <!-- end -->

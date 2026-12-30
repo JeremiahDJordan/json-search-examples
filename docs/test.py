@@ -284,6 +284,30 @@ def run(session):
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$match":{"like":"trail!_%","escape":"!"}}}}\')')] == []
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"tags":{"$match":{"like":"%"}}}}}\')')] == [4]
+    # Word regex in $match: whole word only, empty string, space, non-fixed start, .* any-word, $not and $nor
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"rai"}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":""}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"river trail"}}}}\')')) == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"summary":{"$match":{"regex":".*light.*"}}},"sort":{"price":1}}\')')] == [23, 5, 34]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$match":{"regex":".*"}}},"sort":{"title":1}}\')')] == [1, 2, 3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"tags":{"$match":{"regex":".*"}}}}}\')')] == [4]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$match":{"regex":"tra(il|ck)"}}}}}\')')] == [3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"title":{"$match":{"regex":"tra(il|ck)"}}}]}}\')')] == [3]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$match":{"regex":"trail-[0-9]{2}"}}},"sort":{"title":1}}\')')] == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.specs WHERE expr(by_spec, \'{"filter":{"attributes.shell":{"$match":{"regex":".*nyl.*"}}}}\')')] == [3]
+    # Word regex compared as written against analyzed words (separate block)
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"Tra(il|ck)"}}}}\')')) == []
     # $elemMatch: bare range ignores elements, negation includes missing array
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$gte":38}}}\')')] == []
@@ -333,6 +357,8 @@ def run(session):
         f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name499}":{{"$match":{{"query":"nylon","fuzzy":{{}}}}}}}}}}\')')) == []
     assert list(session.execute(
         f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"like":"%"}}}}}}}}\')')) == []
+    assert list(session.execute(
+        f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"regex":".*"}}}}}}}}\')')) == []
     # $uuid vs plain string on guide.refs
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$uuid":"550E8400-E29B-41D4-A716-446655440000"}}}\')')] == [1]
@@ -362,6 +388,7 @@ def run(session):
         ("SELECT id FROM guide.specs WHERE expr(by_spec, '{\"sort\":{\"$search\":{\"path\":\"attributes.*\",\"query\":\"waterproof\"}}}') LIMIT 3", 'wildcard'),
         (f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"like":"%x"}}}}}}}}\')', 'can have 499'),
         (f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"query":"nylon","fuzzy":{{}}}}}}}}}}\')', 'can have 499'),
+        (f'SELECT id FROM guide.specs WHERE expr(by_spec, \'{{"filter":{{"attributes.{name500}":{{"$match":{{"regex":"x*"}}}}}}}}\')', 'can have 499'),
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"$lt":"z"}}}}\')', 'The bounds have different types'),
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$objectId":"0123456789abcdef01234567"},"$lt":"z"}}}}\')', 'The bounds have different types'),
         ('SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$elemMatch":{"$gte":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"$lt":{"$objectId":"0123456789abcdef01234567"}}}}}\')', 'The bounds have different types'),
@@ -391,6 +418,18 @@ def run(session):
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$key.id":1}}\')', 'starts with a partition key column'),
         ('SELECT sent FROM guide.messages WHERE expr(by_message, \'{"sort":{"$key.sent":-1}}\')', 'starts with a clustering column needs named partitions'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"_id":1}}\')', 'a sort on _id'),
+        # Regex limits and refusals
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"(?:tra)il"}}}}\')', '(?'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"(?i)trail"}}}}\')', '(?'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"(a)\\\\1"}}}}\')', 'backreference'),
+        (f'SELECT id FROM guide.books WHERE expr(by_book, \'{{"filter":{{"title":{{"$match":{{"regex":"{"a" * 1001}"}}}}}}}}\')', '1000'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"(a"}}}}\')', ''),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"(a|b)*a(a|b){20}"}}}}\')', 'too complex'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":1}}}}\')', 'Not a string'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"a","query":"a"}}}}\')', 'Not beside regex'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"a","like":"a"}}}}\')', 'Not beside like'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","regex":"tra.*"}}}\') LIMIT 3', 'Not an object with a query'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"trail","regex":"tra.*"}}}\') LIMIT 3', 'Unknown key'),
     ]:
         try:
             session.execute(cql)
@@ -666,6 +705,9 @@ def run(session):
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"trai\",\"prefix\":true}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"summary\":{\"$match\":{\"like\":\"%light%\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"%\"}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"regex\":\"tra(il|ck)\"}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"regex\":\".*\"}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$match\":{\"regex\":\"tra(il|ck)\"}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"rivver\",\"fuzzy\":{}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"mp\",\"fuzzy\":{\"exactEdits\":true}}}}}')",
         "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"all\":{\"$match\":\"river tarp\"}}}')",

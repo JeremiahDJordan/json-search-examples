@@ -97,6 +97,7 @@
   "twosort": "id\n1\n6\n33\n14\n18",
   "shoplist": "id\n2\n1\n4\n3\n5\n6",
   "channelmsg": "sent\n2025-05-03 14:00:00\n2025-05-02 08:15:00",
+  "wordregex": "id\n1\n2\n10",
   "filters": [
     "1",
     "1, 3",

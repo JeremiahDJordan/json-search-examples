@@ -355,3 +355,7 @@ WHERE expr(by_listing, '{"sort":{"inStock":-1,"price":{"order":"asc","missing":"
 -- channelmsg
 SELECT sent FROM guide.messages WHERE channel = 'news'
 AND expr(by_message, '{"filter":{"text":{"$match":"sale"}},"sort":{"$key.sent":-1}}') LIMIT 2;
+
+-- wordregex
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$match":{"regex":"tra(il|ck)"}}},"sort":{"price":1}}');
