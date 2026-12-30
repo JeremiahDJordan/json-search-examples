@@ -364,6 +364,69 @@ def run(session):
         'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"like":"%ails"}}}}\')')) == []
     assert list(session.execute(
         'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":".*ails"}}}}\')')) == []
+    # minimumShouldMatch in $match and $search: integers, shares, clamping, repeated words, stop words, best_fields, most_fields
+    assert list(session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"title,tags":{"$match":{"query":"warm merino trail socks","matchCriteria":"all"}}}}\')')) == []
+    for minimum in ('3', '"75%"', '"99%"'):
+        assert [r.id for r in session.execute(
+            f'SELECT id FROM guide.items WHERE expr(by_item, \'{{"filter":{{"title,tags":{{"$match":{{"query":"warm merino trail socks","minimumShouldMatch":{minimum}}}}}}}}}\')')] == [2], minimum
+        assert [r.id for r in session.execute(
+            f'SELECT id FROM guide.items WHERE expr(by_item, \'{{"sort":{{"$search":{{"path":["title","tags"],"query":"warm merino trail socks","minimumShouldMatch":{minimum}}}}}}}\') LIMIT 5')] == [2], minimum
+    for minimum in ('4', '9999999999', '"100%"'):
+        assert list(session.execute(
+            f'SELECT id FROM guide.items WHERE expr(by_item, \'{{"sort":{{"$search":{{"path":["title","tags"],"query":"warm merino trail socks","minimumShouldMatch":{minimum}}}}}}}\') LIMIT 5')) == [], minimum
+    # Share rounded down and always at least 1: 49% of 4 -> 1, 50% of 4 -> 2, 0% -> 1
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title,summary":{"$match":{"query":"river trails walk camp","minimumShouldMatch":"0%"}}}}\')')) == [1, 2, 3, 4, 18, 26, 30, 35]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title,summary":{"$match":{"query":"river trails walk camp","minimumShouldMatch":"49%"}}}}\')')) == [1, 2, 3, 4, 18, 26, 30, 35]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title,summary":{"$match":{"query":"river trails walk camp","minimumShouldMatch":"50%"}}}}\')')) == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title,summary":{"$match":{"query":"river trails walk camp","minimumShouldMatch":"75%"}}}}\')')] == [1]
+    # Word typed twice counts twice
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river river trails","minimumShouldMatch":2}}}}\')')) == [1, 3]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"river river trails","minimumShouldMatch":2}}}\') LIMIT 5')) == [1, 3]
+    # Analyzer-dropped word does not count unless no other word is left
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"the river trails","minimumShouldMatch":2}}}}\')')] == [1]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"the and","minimumShouldMatch":1}}}}\')')) == []
+    # best_fields requires minimumShouldMatch words on a single path
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"read map snow","minimumShouldMatch":2}}}\') LIMIT 5')] == [17, 7]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"read map snow","minimumShouldMatch":2,"type":"best_fields"}}}\') LIMIT 5')] == [17]
+    # most_fields accepts minimumShouldMatch 1 and "0%"
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields","minimumShouldMatch":1}}}\') LIMIT 2')] == [2, 1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields","minimumShouldMatch":"0%"}}}\') LIMIT 2')] == [2, 1]
+    # $regexp on whole strings, case sensitivity, partial .*text.*, arrays, pattern_paths, $not/$nor, and $uuid exclusion
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"River .*"}}}\')')] == [1, 3] or \
+        sorted(r.id for r in session.execute(
+            'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"River .*"}}}\')')) == [1, 3]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"river .*"}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"River"}}}\')')) == []
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":".*Trai.*"}}}\')')) == [1, 2]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":".*ds"}}}\')')) == [3, 23]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"tags":{"$regexp":"(river|snow)"}}}\')')) == [1, 3, 13, 17, 28]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$regexp":"River .*"}}}}\')')) == [2]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"title":{"$regexp":"River .*"}},{"title":{"$regexp":"Night .*"}}]}}\')')) == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$regexp":".*"}}}\')')] == [2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"$not":{"ref":{"$regexp":".*"}}}}\')')] == [1]
     # $elemMatch: bare range ignores elements, negation includes missing array
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$gte":38}}}\')')] == []
@@ -498,6 +561,31 @@ def run(session):
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"a","like":"a"}}}}\')', 'Not beside like'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","regex":"tra.*"}}}\') LIMIT 3', 'Not an object with a query'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"trail","regex":"tra.*"}}}\') LIMIT 3', 'Unknown key'),
+        # minimumShouldMatch refusals
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":1,"matchCriteria":"any"}}}}\')', 'Not beside matchCriteria'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"river","minimumShouldMatch":1,"matchCriteria":"all"}}}\') LIMIT 3', 'Not beside matchCriteria'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":0}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":-1}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":1.5}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":"2"}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":"101%"}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":"-25%"}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"river","minimumShouldMatch":"2<75%"}}}}\')', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"river","minimumShouldMatch":null}}}\') LIMIT 3', 'Neither an integer of 1 or more nor a share of the words from "0%" to "100%"'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running fast","type":"most_fields","minimumShouldMatch":2}}}\') LIMIT 2', 'does not support a minimumShouldMatch above 1 with "most_fields"'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running fast","type":"most_fields","minimumShouldMatch":"50%"}}}\') LIMIT 2', 'does not support a minimumShouldMatch above 1 with "most_fields"'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running fast","type":"most_fields","minimumShouldMatch":"1%"}}}\') LIMIT 2', 'does not support a minimumShouldMatch above 1 with "most_fields"'),
+        # $regexp and $regex refusals
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regex":"River"}}}\')', 'Unknown operator, use $regexp, which matches the whole string (.*text.* for a part)'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$options":"i","$regex":"river"}}}\')', 'Unknown operator, use $regexp, which matches the whole string (.*text.* for a part)'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":1}}}\')', 'Not a string'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$regexp":"1"}}}\')', 'The operator is not accepted on _id'),
+        ('SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$elemMatch":{"$regexp":"merino"}}}}\')', 'other conditions on an element than $gt, $gte, $lt and $lte'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(?i)river"}}}\')', '(?'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(a)\\\\1"}}}\')', 'backreference'),
+        (f'SELECT id FROM guide.books WHERE expr(by_book, \'{{"filter":{{"title":{{"$regexp":"{"a" * 1001}"}}}}}}\')', '1000'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(a"}}}\')', ''),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(a|b)*a(a|b){20}"}}}\')', 'too complex'),
     ]:
         try:
             session.execute(cql)
@@ -757,8 +845,32 @@ def run(session):
             fetch_size=2)
         assert desc_asc == [1, 2, 3, 4] and asc_pages >= 2, (desc_asc, asc_pages)
         assert desc_desc == [4, 3, 2, 1] and desc_pages >= 2, (desc_desc, desc_pages)
+
+        # $regexp empty string, .*, .+, arrays, non-strings and pattern_paths
+        session.execute('CREATE TABLE IF NOT EXISTS guide.regexp_extra (id int PRIMARY KEY, doc text)')
+        wait_schema('regexp_extra')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_regexp_extra ON guide.regexp_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {'pattern_paths':'sku'}"
+        )
+        wait_schema('regexp_extra', 'by_regexp_extra')
+        for row_id, doc in [
+            (1, '{"sku":"MX-4410-B"}'),
+            (2, '{"sku":""}'),
+            (3, '{"sku":["","mx-4410"]}'),
+            (4, '{"sku":4410}'),
+            (5, '{"sku":null}'),
+            (6, '{"other":"MX-4410"}'),
+        ]:
+            session.execute('INSERT INTO guide.regexp_extra (id, doc) VALUES (%s, %s)', (row_id, doc))
+        assert [r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":"MX-[0-9]{4}(-B)?"}}}\')')] == [1]
+        assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":".*4410.*"}}}\')')) == [1, 3]
+        assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":""}}}\')')) == [2, 3]
+        assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":".*"}}}\')')) == [1, 2, 3]
+        assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":".+"}}}\')')) == [1, 3]
+        assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"$not":{"sku":{"$regexp":".*"}}}}\')')) == [4, 5, 6]
     finally:
-        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs'):
+        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra'):
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
     # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters
     count_queries = [
@@ -778,6 +890,7 @@ def run(session):
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$match\":{\"regex\":\"tra(il|ck)\"}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"rivver\",\"fuzzy\":{}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"query\":\"mp\",\"fuzzy\":{\"exactEdits\":true}}}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title,summary\":{\"$match\":{\"query\":\"river trails walk camp\",\"minimumShouldMatch\":\"50%\"}}}}')",
         "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"all\":{\"$match\":\"river tarp\"}}}')",
         "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"$not\":{\"all\":{\"$match\":\"river\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$or\":[{\"price\":12},{\"price\":24}]}}')",
@@ -785,6 +898,8 @@ def run(session):
         "SELECT count(*) FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":41}}}}')",
         # Still reads rows
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$like\":\"River %\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$regexp\":\"River .*\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$regexp\":\"River .*\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":\"river trails\"}}}')",

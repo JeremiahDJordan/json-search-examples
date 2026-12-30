@@ -371,3 +371,15 @@ WHERE expr(by_article, '{"sort":{"$search":{"path":["title","exact"],"query":"ru
 -- badtype
 SELECT id FROM guide.people
 WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin","type":"other"}}}') LIMIT 2;
+
+-- minwords
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"sort":{"$search":{"path":["title","tags"],"query":"warm merino trail socks","minimumShouldMatch":"75%"}}}') LIMIT 5;
+
+-- wholeregexp
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"code":{"$regexp":"[A-Z]_[0-9]{2}%"}}}');
+
+-- badregex
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"title":{"$regex":"River"}}}');

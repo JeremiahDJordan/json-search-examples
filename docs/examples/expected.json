@@ -101,6 +101,9 @@
   "bestfields": "id\n17",
   "mostfields": "id\n2\n1",
   "badtype": "None of \"best_fields_per_word\", \"cross_fields\", \"best_fields\", \"most_fields\", at path 'sort.$search.type'",
+  "minwords": "id\n2",
+  "wholeregexp": "id\n4",
+  "badregex": "Unknown operator, use $regexp, which matches the whole string (.*text.* for a part), at path 'filter.title.$regex'",
   "filters": [
     "1",
     "1, 3",

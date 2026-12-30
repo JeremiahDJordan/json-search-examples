@@ -70,7 +70,7 @@ id
 
 <!-- end -->
 
-Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both negate `$eq`, `$in`, `$all`, `$size`, `$like` and `$match`, and those negated tests also find documents that omit the field or hold a value of another type, including documents without text at a `$match` path. In particular, `$ne` and `$nin` include absent fields. Negating a range such as `$gt` produces `$lte`, which still requires a value of the bound’s type at the path, excluding null and missing values. Only book 2 qualifies here.
+Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both negate `$eq`, `$in`, `$all`, `$size`, `$like`, `$regexp`, `$fuzzy`, `$phrase` and `$match`, and those negated tests also find documents that omit the field or hold a value of another type, including documents without text at a `$match` or `$phrase` path. In particular, `$ne` and `$nin` include absent fields. Negating a range such as `$gt` produces `$lte`, which still requires a value of the bound’s type at the path, excluding null and missing values. Only book 2 qualifies here.
 
 <!-- example nofield -->
 
@@ -103,7 +103,7 @@ id
 
 <!-- end -->
 
-You cannot negate `$fuzzy`. Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected.
+Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected. For `$like` and `$regexp` on strings or string array elements, see [pattern matching](05-text.md#match-a-pattern).
 
 ## Arrays and objects
 
@@ -198,7 +198,7 @@ No rows
 
 ## Dates, UUIDs and object ids
 
-Single-member extended values `$date` (integer epoch milliseconds), `$uuid` (hyphenated 36-character UUID) and `$objectId` (24 hex digits) are types of their own. A plain string with the same text is not equal to any of them, and `$like` and `$fuzzy` match only strings. Hexadecimal letters in `$uuid` and `$objectId` are case-insensitive.
+Single-member extended values `$date` (integer epoch milliseconds), `$uuid` (hyphenated 36-character UUID) and `$objectId` (24 hex digits) are types of their own. A plain string with the same text is not equal to any of them, and `$like`, `$regexp` and `$fuzzy` match only strings. Hexadecimal letters in `$uuid` and `$objectId` are case-insensitive.
 
 Many JSON clients serialize UUIDs as plain strings. A UUID written as a plain string stays a string, so search for it with a string literal rather than `{"$uuid": "..."}`. In [types.cql](examples/types.cql), row 1 stores a `$uuid` and row 2 stores the same text as a string.
 
@@ -257,4 +257,4 @@ A range (`$gt`, `$gte`, `$lt`, `$lte`), whether bare or inside `$elemMatch`, fin
 
 For `_id` on a table whose single-column partition key is `uuid` or `timeuuid`, Cassandra still accepts either a plain string or `{"$uuid": "..."}`.
 
-See [special fields and limits](09-reference.md) and [word and wildcard searches](05-text.md).
+See [special fields and limits](09-reference.md) and [word and pattern searches](05-text.md#match-a-pattern).

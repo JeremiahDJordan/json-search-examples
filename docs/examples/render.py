@@ -25,6 +25,7 @@ fixes = {
     'invalidversion': 'Omit v or send 1.',
     'tooexpansive': 'Supply at least one literal character.',
     'badtype': 'Use best_fields_per_word, cross_fields, best_fields or most_fields, or omit type.',
+    'badregex': 'Use `$regexp` for a whole string (`.*text.*` for a part), or `$match` with `regex` for a single word.',
 }
 
 

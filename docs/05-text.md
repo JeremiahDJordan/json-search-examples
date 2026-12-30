@@ -163,6 +163,24 @@ id
 
 <!-- end -->
 
+To require part of the query instead of all or any words, pass `minimumShouldMatch` in `$match` or `$search` in place of `matchCriteria` (they cannot appear together). Give either a positive integer such as `3` or a share from `"0%"` to `"100%"` such as `"75%"`, rounded down. A document always needs at least one word and never more than the analyzed words in the query. A word typed twice counts twice. A word that the analyzer leaves out, such as a stop word, does not count unless no other word is left. With `"type": "best_fields"`, one path must contain that many words, and `"type": "most_fields"` takes no more than `1`.
+
+On the [items table](02-index.md#choose-options), searching `title` and `tags` for four words (`warm merino trail socks`) with `"matchCriteria": "all"` returns nothing, because no item mentions *warm*. With `"minimumShouldMatch": "75%"`, three of the four words are enough and *Trail Socks* (item 2, tagged `merino`) matches.
+
+<!-- example minwords -->
+
+```cql
+SELECT id FROM guide.items
+WHERE expr(by_item, '{"sort":{"$search":{"path":["title","tags"],"query":"warm merino trail socks","minimumShouldMatch":"75%"}}}') LIMIT 5;
+```
+
+```text
+id
+2
+```
+
+<!-- end -->
+
 A single `$match` or `$search` can span paths with different analyzers. Cassandra cuts the query text with each path’s analyzer. With `all` words, a document needs each word of the query on at least one of the paths in the form produced by that path’s analyzer. If one path’s analyzer leaves out a word, such as a stop word in `english`, that word is not required for `all` words unless that analyzer leaves out every word of the query.
 
 On the [items table](02-index.md#choose-options), `title` uses `english` and `tags` uses `whitespace`. Searching both for `the run trail-10` drops the stop word `the`, stems `run` to match *Running Shoes* in `title` and keeps `trail-10` whole in `tags`.
@@ -256,7 +274,7 @@ id
 
 <!-- end -->
 
-With `"type": "best_fields"`, a document takes the score of one path, the one where the searched words together add the most. In a search for all words (`"matchCriteria": "all"`), that single path must contain every word. `"best_fields"` refuses `tie_breaker`. When searching one path or one word, `"best_fields"` behaves the same as the default search.
+With `"type": "best_fields"`, a document takes the score of one path, the one where the searched words together add the most. With `"matchCriteria": "all"`, that single path must contain every word, and with `minimumShouldMatch`, that single path must contain at least that many words. `"best_fields"` refuses `tie_breaker`. When searching one path or one word, `"best_fields"` behaves the same as the default search.
 
 In `guide.books`, book 7 (*Summit Maps* / *Read contours on foot*) has *Maps* in `title` and *Read* in `summary`, while book 17 (*Ice Maps* / *Read a glacier map*) has both words in `summary`. Under the default type, searching `title` and `summary` for `read map` with `"matchCriteria": "all"` returns both `17` and `7`. With `"type": "best_fields"`, only `17` matches, because one path must contain both words.
 
@@ -274,7 +292,7 @@ id
 
 <!-- end -->
 
-With `"type": "most_fields"`, all paths of a word count in full. Use it for one text indexed in several ways, such as two analyzers set up through a [collecting path](#collect-several-paths) with one source. `"most_fields"` refuses `tie_breaker` and refuses `"matchCriteria": "all"`.
+With `"type": "most_fields"`, all paths of a word count in full. Use it for one text indexed in several ways, such as two analyzers set up through a [collecting path](#collect-several-paths) with one source. `"most_fields"` refuses `tie_breaker`, `"matchCriteria": "all"` and any `minimumShouldMatch` above `1`.
 
 In [articles.cql](examples/articles.cql), `title` uses `english` (so *running* stems to *run*) and `exact` collects `title` with `standard` (so *running* stays distinct from *run*).
 
@@ -501,7 +519,14 @@ id
 
 ## Match a pattern
 
-Use `$like` to match a whole string or array element (such as a code or title format), and `$match` with `like` or `regex` to match a single analyzed word inside a text.
+Use `$like` or `$regexp` to match a whole string or direct string array element (such as a code or title format), and `$match` with `like` or `regex` to match a single analyzed word inside a text.
+
+| Operator | Matches | Letters |
+|---|---|---|
+| `$like` | Whole string or array element | Case-sensitive, as written |
+| `$regexp` | Whole string or array element | Case-sensitive, as written |
+| `$match` with `like` | One analyzed word | Literal letters normalized by the path’s analyzer |
+| `$match` with `regex` | One analyzed word | As written against the indexed words |
 
 Case-sensitive `$like` tests a whole string or string array element. `%` matches any number of characters and `_` one. Prefer a literal start. With a leading wildcard, `pattern_paths` can help for three consecutive literal characters or a two-character literal suffix.
 
@@ -536,7 +561,7 @@ id
 
 <!-- end -->
 
-In `$match`, pass `{"like": ...}` (with an optional one-character `"escape"`, without `$`) instead of `query` to match any single analyzed word at one or more analyzed paths. The path’s analyzer normalizes the literal letters between wildcards (for example, lowercasing them) without stripping word endings. A pattern beginning with `%` is compared against all words at the path (`pattern_paths` applies only to `$like`). Here `%light%` finds *flight*, *moonlight* and *light* in book summaries.
+In `$match`, pass `{"like": ...}` (with an optional one-character `"escape"`, without `$`) instead of `query` to match any single analyzed word at one or more analyzed paths. The path’s analyzer normalizes the literal letters between wildcards (for example, lowercasing them) without stripping word endings. A pattern beginning with `%` is compared against all words at the path (`pattern_paths` applies only to `$like` and `$regexp`). Here `%light%` finds *flight*, *moonlight* and *light* in book summaries.
 
 <!-- example wordlike -->
 
@@ -572,11 +597,31 @@ id
 
 <!-- end -->
 
-For fuller word patterns, pass `{"regex": ...}` in `$match`, such as `{"body": {"$match": {"regex": "err(or)?[0-9]{3}"}}}`. The expression must match one whole analyzed word, never the whole string or a sequence across words, so an expression containing a space finds nothing when the analyzer splits on spaces, and `""` matches nothing. Unlike `like`, which applies the analyzer’s letter normalization to its literal characters, `regex` is compared as written against the words left by the analyzer, so with `standard` or `english`, `err.*` finds *Error* while `Err.*` finds nothing.
+### Regular expressions
 
-`regex` uses the same syntax and limits as `REGEX` in CQL: `.`, `?`, `*`, `+`, `{n,m}`, `|`, `( )`, `[ ]`, `[^ ]`, `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S`, `\` escapes and `"..."` for literal text. Characters such as `^`, `$`, `@`, `#`, `&`, `~`, `<` and `>` are literal. Groups starting with `(?` (such as `(?:...)`, `(?i)` or lookarounds), backreferences and lazy quantifiers are not supported, patterns can be up to 1,000 characters, and invalid or overly complex patterns are refused.
+Both `$regexp` (for a whole string or direct string array element) and `$match` with `regex` (for a single analyzed word) use the same syntax and limits as `REGEX` in CQL: `.`, `?`, `*`, `+`, `{n,m}`, `|`, `( )`, `[ ]`, `[^ ]`, `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S`, `\` escapes and `"..."` for literal text. Characters such as `^`, `$`, `@`, `#`, `&`, `~`, `<` and `>` are literal. Groups starting with `(?` (such as `(?:...)`, `(?i)` or lookarounds), backreferences and lazy quantifiers are not supported, patterns can be up to 1,000 characters, and invalid or overly complex patterns are refused.
 
-Prefer an expression starting with fixed letters. Any expression without a fixed literal start is compared against all words at the path, as `like: "%..."` is. `".*"` alone finds documents that have at least one indexed word at the path. `regex` is a filter only: it works under `$not` and `$nor` and in `count(*)`, cannot be used in `$search`, and produces no score.
+Use `$regexp` in a filter to match a whole string or direct string array element, such as `{"sku": {"$regexp": "MX-[0-9]{4}(-B)?"}}`. Upper and lower case differ. Use `.*text.*` to match part of a string, `.*` to match every string including an empty one, and `""` to match only an empty string. `$regexp` matches only strings (not `$uuid`, `$objectId`, `$date` or numbers), and works under `$not` and `$nor` (which read every document the other conditions let through, as with `$like` and `$fuzzy`). A path in `pattern_paths` helps an expression with three fixed characters in a row or a two-character fixed suffix, just as it helps `$like`. `$regex` is refused with a hint to use `$regexp`, because `$regex` matches parts of strings in other databases.
+
+Book 4’s code `A_50%` matches `[A-Z]_[0-9]{2}%` without needing an escape for `_` or `%`.
+
+<!-- example wholeregexp -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"filter":{"code":{"$regexp":"[A-Z]_[0-9]{2}%"}}}');
+```
+
+```text
+id
+4
+```
+
+<!-- end -->
+
+To match a single analyzed word instead of a whole string, pass `{"regex": ...}` in `$match`, such as `{"body": {"$match": {"regex": "err(or)?[0-9]{3}"}}}`. The expression must match one whole analyzed word, never the whole string or a sequence across words, so an expression containing a space finds nothing when the analyzer splits on spaces, and `""` matches nothing. Unlike `like`, which applies the analyzer’s letter normalization to its literal characters, `regex` is compared as written against the words left by the analyzer, so with `standard` or `english`, `err.*` finds *Error* while `Err.*` finds nothing.
+
+Prefer an expression starting with fixed letters. Any expression without a fixed literal start is compared against all words at the path, as `like: "%..."` is. `".*"` alone finds documents that have at least one indexed word at the path. `regex` is a filter only, works under `$not` and `$nor` and in `count(*)`, cannot be used in `$search`, and produces no score.
 
 Here `tra(il|ck)` matches the stemmed words `trail` (*River Trails*, *Night Trails*) and `track` (*Dune Tracks*) in book titles.
 
@@ -596,4 +641,4 @@ id
 
 <!-- end -->
 
-Both `like` and `regex` see the words as the index stores them. With a stemming analyzer such as `english`, `{"body": {"$match": {"like": "%unn%"}}}` does not find *running*, because the index stores it as `run`. For patterns over full words, index the text with `standard` too, for example through a [collecting path](#collect-several-paths) with that one source. Listing the path in `typing_paths` does not help, because word patterns look only at the words of the path itself.
+Both `like` and `regex` in `$match` see the words as the index stores them. With a stemming analyzer such as `english`, `{"body": {"$match": {"like": "%unn%"}}}` does not find *running*, because the index stores it as `run`. For patterns over full words, index the text with `standard` too, for example through a [collecting path](#collect-several-paths) with that one source. Listing the path in `typing_paths` does not help, because word patterns look only at the words of the path itself.
