@@ -24,6 +24,7 @@ fixes = {
     'invalidgroup': 'Move $not outside the path.',
     'invalidversion': 'Omit v or send 1.',
     'tooexpansive': 'Supply at least one literal character.',
+    'badtype': 'Use best_fields_per_word, cross_fields, best_fields or most_fields, or omit type.',
 }
 
 

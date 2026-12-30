@@ -359,3 +359,15 @@ AND expr(by_message, '{"filter":{"text":{"$match":"sale"}},"sort":{"$key.sent":-
 -- wordregex
 SELECT id FROM guide.books
 WHERE expr(by_book, '{"filter":{"title":{"$match":{"regex":"tra(il|ck)"}}},"sort":{"price":1}}');
+
+-- bestfields
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"read map","matchCriteria":"all","type":"best_fields"}}}') LIMIT 5;
+
+-- mostfields
+SELECT id FROM guide.articles
+WHERE expr(by_article, '{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields"}}}') LIMIT 2;
+
+-- badtype
+SELECT id FROM guide.people
+WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin","type":"other"}}}') LIMIT 2;

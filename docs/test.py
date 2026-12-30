@@ -202,10 +202,51 @@ def run(session):
         'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$phrase":{"query":"walk camp","slop":5}}}}\')')) == []
     assert sorted(r.id for r in session.execute(
         'SELECT id FROM guide.notes WHERE expr(by_note, \'{"filter":{"all":{"$match":{"like":"%"}}}}\')')) == [1, 2, 3]
-    # Rarity across fields (guide.people): default / explicit best_fields_per_word vs cross_fields
+    # Multi-path scoring types and tie_breaker (guide.people, guide.books, guide.articles)
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"best_fields_per_word"}}}\') LIMIT 2')] == [2, 1]
     assert out['perpath'] != out['crossfields']
+    # tie_breaker on default and cross_fields, and most_fields on text indexed twice (guide.articles)
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running"}}}\') LIMIT 2')] == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","tie_breaker":0}}}\') LIMIT 2')] == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","tie_breaker":0.1}}}\') LIMIT 2')] == [1, 2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","tie_breaker":0.5}}}\') LIMIT 2')] == [2, 1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","tie_breaker":1}}}\') LIMIT 2')] == [2, 1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"cross_fields","tie_breaker":0.5}}}\') LIMIT 2')] == [2, 1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"maps","type":"cross_fields","tie_breaker":0.5}}}\') LIMIT 1')] == [17]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"cross_fields","tie_breaker":0.5,"matchCriteria":"all"}}}\') LIMIT 2')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"cross_fields","tie_breaker":1,"matchCriteria":"all"}}}\') LIMIT 2')] == [1]
+    # best_fields vs default on guide.books: all-words single path, any-words single path, one path, one word
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"read map","matchCriteria":"all"}}}\') LIMIT 5')] == [17, 7]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"walk river","matchCriteria":"all","type":"best_fields"}}}\') LIMIT 5')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"walk river"}}}\') LIMIT 1')] == [1]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"walk river","type":"best_fields"}}}\') LIMIT 1')] == [35]
+    # With one path or one word, best_fields is the default search
+    for expr_default, expr_best in [
+        ('{"sort":{"$search":{"path":"title","query":"river trails"}}}',
+         '{"sort":{"$search":{"path":"title","query":"river trails","type":"best_fields"}}}'),
+        ('{"sort":{"$search":{"path":"title","query":"river trails","matchCriteria":"all"}}}',
+         '{"sort":{"$search":{"path":"title","query":"river trails","matchCriteria":"all","type":"best_fields"}}}'),
+        ('{"sort":{"$search":{"path":["title","summary"],"query":"river"}}}',
+         '{"sort":{"$search":{"path":["title","summary"],"query":"river","type":"best_fields"}}}'),
+        ('{"sort":{"$search":{"path":["title","summary"],"query":"river","matchCriteria":"all"}}}',
+         '{"sort":{"$search":{"path":["title","summary"],"query":"river","matchCriteria":"all","type":"best_fields"}}}'),
+    ]:
+        assert [r.id for r in session.execute(f"SELECT id FROM guide.books WHERE expr(by_book, '{expr_default}') LIMIT 5")] == \
+               [r.id for r in session.execute(f"SELECT id FROM guide.books WHERE expr(by_book, '{expr_best}') LIMIT 5")], expr_best
     # Multi-field sort: missing options in both directions, null tie, pages of 2 over ties, 8 fields, key columns
     for order_opt, missing_opt, title_dir, expected_ids in [
         ('asc', '_first', 1, [3, 1, 2]),
@@ -308,6 +349,21 @@ def run(session):
     # Word regex compared as written against analyzed words (separate block)
     assert list(session.execute(
         'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":"Tra(il|ck)"}}}}\')')) == []
+    # Patterns see indexed words: stemming drops endings, standard collecting path keeps them, typing_paths does not help
+    assert list(session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"filter":{"title":{"$match":{"like":"%unn%"}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"filter":{"title":{"$match":{"regex":".*unn.*"}}}}\')')) == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"filter":{"exact":{"$match":{"like":"%unn%"}}}}\')')] == [2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.articles WHERE expr(by_article, \'{"filter":{"exact":{"$match":{"regex":".*unn.*"}}}}\')')] == [2]
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"trails","prefix":true}}},"sort":{"price":1}}\')')] == [1, 2]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"like":"%ails"}}}}\')')) == []
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"regex":".*ails"}}}}\')')) == []
     # $elemMatch: bare range ignores elements, negation includes missing array
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$gte":38}}}\')')] == []
@@ -396,11 +452,23 @@ def run(session):
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$fuzzy":{"value":"ab","exactEdits":1}}}}\')', 'Not a boolean'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$match":{"query":"ab","fuzzy":{"exactEdits":1}}}}}\')', 'Not a boolean'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"ab","fuzzy":{"exactEdits":1}}}}\') LIMIT 3', 'Not a boolean'),
-        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":"other"}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
-        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":true}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
-        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":null}}}\') LIMIT 2', 'Neither "best_fields_per_word" nor "cross_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":"other"}}}\') LIMIT 2', 'None of "best_fields_per_word", "cross_fields", "best_fields", "most_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":true}}}\') LIMIT 2', 'None of "best_fields_per_word", "cross_fields", "best_fields", "most_fields"'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","type":null}}}\') LIMIT 2', 'None of "best_fields_per_word", "cross_fields", "best_fields", "most_fields"'),
         ('SELECT id FROM guide.people WHERE expr(by_person, \'{"filter":{"first":{"$match":{"query":"robin","type":"cross_fields"}}}}\')', 'Unknown key'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"filter":{"first":{"$match":{"query":"robin","tie_breaker":0.5}}}}\')', 'Unknown key'),
         ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","rarityPerPath":true}}}\') LIMIT 2', 'Unknown key'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","tie_breaker":-0.1}}}\') LIMIT 2', 'Not from 0 to 1'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","tie_breaker":1.1}}}\') LIMIT 2', 'Not from 0 to 1'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","tie_breaker":"0.5"}}}\') LIMIT 2', 'Not a number'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","tie_breaker":true}}}\') LIMIT 2', 'Not a number'),
+        ('SELECT id FROM guide.people WHERE expr(by_person, \'{"sort":{"$search":{"path":["first","last"],"query":"robin","tie_breaker":null}}}\') LIMIT 2', 'Not a number'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields","tie_breaker":0}}}\') LIMIT 2', 'where all paths count in full'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":"title","query":"running","type":"most_fields","tie_breaker":0.5}}}\') LIMIT 2', 'where all paths count in full'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields","matchCriteria":"all"}}}\') LIMIT 2', 'does not support "all" with "most_fields"'),
+        ('SELECT id FROM guide.articles WHERE expr(by_article, \'{"sort":{"$search":{"path":"title","query":"running","type":"most_fields","matchCriteria":"all"}}}\') LIMIT 2', 'does not support "all" with "most_fields"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":["title","summary"],"query":"read map","type":"best_fields","tie_breaker":0}}}\') LIMIT 2', 'does not support a tie_breaker with "best_fields"'),
+        ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"$search":{"path":"title","query":"river","type":"best_fields","tie_breaker":0.1}}}\') LIMIT 2', 'does not support a tie_breaker with "best_fields"'),
         # Multi-field sort, missing options and key column refusals
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"a":1,"b":1,"c":1,"d":1,"e":1,"f":1,"g":1,"h":1,"i":1}}\')', 'More than 8 sort fields'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"sort":{"price":1,"price":-1}}\')', 'Duplicate member name'),

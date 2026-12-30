@@ -98,6 +98,9 @@
   "shoplist": "id\n2\n1\n4\n3\n5\n6",
   "channelmsg": "sent\n2025-05-03 14:00:00\n2025-05-02 08:15:00",
   "wordregex": "id\n1\n2\n10",
+  "bestfields": "id\n17",
+  "mostfields": "id\n2\n1",
+  "badtype": "None of \"best_fields_per_word\", \"cross_fields\", \"best_fields\", \"most_fields\", at path 'sort.$search.type'",
   "filters": [
     "1",
     "1, 3",

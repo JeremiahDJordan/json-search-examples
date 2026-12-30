@@ -181,9 +181,20 @@ id
 
 <!-- end -->
 
-### How rare words are counted
+### How several paths are scored
 
-By default (`"type": "best_fields_per_word"`, the same as omitting `"type"`), a ranked `$search` over several paths counts how rare each word is at each path by itself, so a common word that is unusual in a title counts more there. All members of a wildcard text path count as one path for this. Use this default when the fields have different roles, such as a title and a summary.
+A ranked `$search` over several paths combines their scores according to `"type"`.
+
+| Type | How paths combine | When to use it |
+|---|---|---|
+| `best_fields_per_word` (default) | Each word takes its best path, counting word rarity at each path by itself. | Fields with different roles, such as a title and a summary. |
+| `cross_fields` | Each word takes its best path, sharing the largest rarity count across all searched paths. | Parts of one thing, such as a first and last name or a street and city. |
+| `best_fields` | The document takes the score of one path, where the searched words together add the most. | Words that should match together in the same field. |
+| `most_fields` | All paths of a word count in full, with per-path rarity. | One text indexed in several ways, such as two analyzers. |
+
+By default (`"type": "best_fields_per_word"`, the same as omitting `"type"`), each word counts at its best path and its rarity is counted at each path by itself, so a common word that is unusual in a title counts more there. All members of a wildcard text path count as one path for this.
+
+With `"best_fields_per_word"` or `"cross_fields"`, set `"tie_breaker"` to a number from `0` (the default) to `1` to add that share of what the word’s other paths would add. At `0`, only the word’s best path counts. At `0.3`, each other path where the word appears adds 30% of its score.
 
 When the paths are parts of one thing, such as a first and last name or a street and city, set `"type": "cross_fields"` in `$search`. Each word then shares one rarity count across all searched paths, using the largest of its counts there, so a word that is common in one part does not look artificially rare in another. If you know `cross_fields` from another search engine, the idea is the same here.
 
@@ -245,7 +256,70 @@ id
 
 <!-- end -->
 
-When you also want one combined field length across all parts and do not need per-path weights, use a [collecting path](#collect-several-paths).
+With `"type": "best_fields"`, a document takes the score of one path, the one where the searched words together add the most. In a search for all words (`"matchCriteria": "all"`), that single path must contain every word. `"best_fields"` refuses `tie_breaker`. When searching one path or one word, `"best_fields"` behaves the same as the default search.
+
+In `guide.books`, book 7 (*Summit Maps* / *Read contours on foot*) has *Maps* in `title` and *Read* in `summary`, while book 17 (*Ice Maps* / *Read a glacier map*) has both words in `summary`. Under the default type, searching `title` and `summary` for `read map` with `"matchCriteria": "all"` returns both `17` and `7`. With `"type": "best_fields"`, only `17` matches, because one path must contain both words.
+
+<!-- example bestfields -->
+
+```cql
+SELECT id FROM guide.books
+WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"read map","matchCriteria":"all","type":"best_fields"}}}') LIMIT 5;
+```
+
+```text
+id
+17
+```
+
+<!-- end -->
+
+With `"type": "most_fields"`, all paths of a word count in full. Use it for one text indexed in several ways, such as two analyzers set up through a [collecting path](#collect-several-paths) with one source. `"most_fields"` refuses `tie_breaker` and refuses `"matchCriteria": "all"`.
+
+In [articles.cql](examples/articles.cql), `title` uses `english` (so *running* stems to *run*) and `exact` collects `title` with `standard` (so *running* stays distinct from *run*).
+
+<!-- example articles.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.articles (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_article ON guide.articles (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {
+    'text_paths':'title,exact',
+    'sources.exact':'title',
+    'index_analyzer.title':'english',
+    'index_analyzer.exact':'standard'
+};
+
+INSERT INTO guide.articles (id,doc) VALUES (1,'{"title":"Run"}');
+INSERT INTO guide.articles (id,doc) VALUES (2,'{"title":"Running on the steep rocky mountain trail"}');
+INSERT INTO guide.articles (id,doc) VALUES (3,'{"title":"Lake map"}');
+INSERT INTO guide.articles (id,doc) VALUES (4,'{"title":"Pack gear"}');
+```
+
+<!-- end -->
+
+Searching `title` and `exact` for `running` with the default type puts row 1 (*Run*) ahead of row 2 (*Running on the steep rocky mountain trail*), because row 1 is shorter and row 2 counts only its single better path. With `"type": "most_fields"`, both paths count in full, so matching both the stem and the exact word puts row 2 first.
+
+<!-- example mostfields -->
+
+```cql
+SELECT id FROM guide.articles
+WHERE expr(by_article, '{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields"}}}') LIMIT 2;
+```
+
+```text
+id
+2
+1
+```
+
+<!-- end -->
+
+When you want one combined field length across several parts and do not need per-path weights, use a [collecting path](#collect-several-paths).
 
 ## Search object members
 
@@ -521,3 +595,5 @@ id
 ```
 
 <!-- end -->
+
+Both `like` and `regex` see the words as the index stores them. With a stemming analyzer such as `english`, `{"body": {"$match": {"like": "%unn%"}}}` does not find *running*, because the index stores it as `run`. For patterns over full words, index the text with `standard` too, for example through a [collecting path](#collect-several-paths) with that one source. Listing the path in `typing_paths` does not help, because word patterns look only at the words of the path itself.
