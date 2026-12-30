@@ -869,8 +869,110 @@ def run(session):
         assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":".*"}}}\')')) == [1, 2, 3]
         assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"sku":{"$regexp":".+"}}}\')')) == [1, 3]
         assert sorted(r.id for r in session.execute('SELECT id FROM guide.regexp_extra WHERE expr(by_regexp_extra, \'{"filter":{"$not":{"sku":{"$regexp":".*"}}}}\')')) == [4, 5, 6]
+
+        # phrase_paths options, refusals, parity with/without positions, 256-place width, collecting and wildcard paths
+        assert [r.id for r in session.execute('SELECT id FROM guide.posts WHERE expr(by_post, \'{"filter":{"body":{"$phrase":"packed snow"}}}\')')] == [1]
+        session.execute('CREATE TABLE IF NOT EXISTS guide.phrase_extra (id int PRIMARY KEY, doc text)')
+        wait_schema('phrase_extra')
+        for opts, expected_error in [
+            ("{'text_paths':'a','phrase_paths':'a,b'}", 'must be in text_paths'),
+            ("{'phrase_paths':'a'}", 'must be in text_paths'),
+            ("{'text_paths':'a','phrase_paths':'a.*'}", 'must be in text_paths'),
+            ("{'text_paths':'a','phrase_paths':'*'}", 'wildcard'),
+            ("{'text_paths':'a','phrase_paths':'a,a'}", 'Empty or repeated path'),
+            ("{'text_paths':'a','phrase_paths':'a,'}", 'Empty or repeated path'),
+        ]:
+            try:
+                session.execute(
+                    f"CREATE CUSTOM INDEX bad_phrase ON guide.phrase_extra (doc) USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {opts}"
+                )
+            except (InvalidRequest, ConfigurationException) as error:
+                assert expected_error in str(error), (opts, error)
+            else:
+                raise AssertionError(f'accepted invalid phrase_paths options: {opts}')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_phrase_pos ON guide.phrase_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'title,body,tags,attr.*,all','sources.all':'title,body',"
+            "'phrase_paths':'title,tags,attr.*,all','index_analyzer':'english'}"
+        )
+        wait_schema('phrase_extra', 'by_phrase_pos')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_phrase_nopos ON guide.phrase_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'title,body,tags,attr.*,all','sources.all':'title,body',"
+            "'phrase_paths':'','index_analyzer':'english'}"
+        )
+        wait_schema('phrase_extra', 'by_phrase_nopos')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_phrase_def ON guide.phrase_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {"
+            "'text_paths':'title,body,attr.*,all','sources.all':'title,body',"
+            "'index_analyzer':'english'}"
+        )
+        wait_schema('phrase_extra', 'by_phrase_def')
+        filler150 = ' '.join(['pad'] * 150)
+        filler160 = ' '.join(['pad'] * 160)
+        for row_id, doc in [
+            (1, '{"title":"safe the route","body":"packed snow","tags":["red shoes","blue hat"],"attr":{"shell":"waterproof nylon"}}'),
+            (2, '{"title":"route safe","body":"snow packed","tags":["red","shoes"],"attr":{"shell":"nylon waterproof"}}'),
+            (3, f'{{"title":"start {filler150} end","body":"other"}}'),
+            (4, f'{{"title":"start {filler160} end","body":"other"}}'),
+            (5, f'{{"title":["start {filler150}","end"],"body":"other"}}'),
+            (6, '{"other":"no text"}'),
+        ]:
+            session.execute('INSERT INTO guide.phrase_extra (id, doc) VALUES (%s, %s)', (row_id, doc))
+        phrase_checks = [
+            ('{"filter":{"title":{"$phrase":"safe a route"}}}', [1]),
+            ('{"filter":{"title":{"$phrase":"safe route"}}}', []),
+            ('{"filter":{"title":{"$phrase":{"query":"safe route","slop":1}}}}', [1]),
+            ('{"filter":{"title":{"$phrase":{"query":"safe route","slop":2}}}}', [1, 2]),
+            ('{"filter":{"$not":{"title":{"$phrase":"safe a route"}}}}', [2, 3, 4, 5, 6]),
+            ('{"filter":{"$nor":[{"title":{"$phrase":"safe a route"}},{"body":{"$phrase":"packed snow"}}]}}', [2, 3, 4, 5, 6]),
+            ('{"filter":{"tags":{"$phrase":"red shoes"}}}', [1]),
+            ('{"filter":{"tags":{"$phrase":{"query":"red shoes","slop":10}}}}', [1]),
+            ('{"filter":{"attr.shell":{"$phrase":"waterproof nylon"}}}', [1]),
+            ('{"filter":{"$not":{"attr.shell":{"$phrase":"waterproof nylon"}}}}', [2, 3, 4, 5, 6]),
+            ('{"filter":{"all":{"$phrase":"packed snow"}}}', [1]),
+            ('{"filter":{"all":{"$phrase":{"query":"route packed","slop":5}}}}', []),
+            (f'{{"filter":{{"title":{{"$phrase":{{"query":"start {filler150} end","slop":100}}}}}}}}', [3, 4]),
+            (f'{{"filter":{{"title":{{"$phrase":{{"query":"start {filler160} end","slop":100}}}}}}}}', [4]),
+        ]
+        for expr_json, expected_ids in phrase_checks:
+            for idx in ('by_phrase_pos', 'by_phrase_nopos'):
+                got = sorted(r.id for r in session.execute(f"SELECT id FROM guide.phrase_extra WHERE expr({idx}, %s)", (expr_json,)))
+                assert got == expected_ids, (idx, expr_json, got, expected_ids)
+                one = session.execute(SimpleStatement(f"SELECT count(*) FROM guide.phrase_extra WHERE expr({idx}, %s)", consistency_level=ConsistencyLevel.LOCAL_ONE), (expr_json,)).one().count
+                quorum = session.execute(SimpleStatement(f"SELECT count(*) FROM guide.phrase_extra WHERE expr({idx}, %s)", consistency_level=ConsistencyLevel.LOCAL_QUORUM), (expr_json,)).one().count
+                assert one == quorum == len(expected_ids), (idx, expr_json, one, quorum)
+        # Verify index counting vs row reading via query trace on LOCAL_ONE counts
+        def trace_text(cql, params=()):
+            stmt = SimpleStatement(cql, consistency_level=ConsistencyLevel.LOCAL_ONE)
+            res = session.execute(stmt, params, trace=True)
+            trace = res.get_query_trace(max_wait_sec=5.0)
+            return res.one().count, '\n'.join(e.description or '' for e in trace.events)
+        # Paths with positions count from index (including $not, wildcard, named collecting path)
+        for cql, params, expected_cnt in [
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"title\":{\"$phrase\":\"safe a route\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"$not\":{\"title\":{\"$phrase\":\"safe a route\"}}}}')", (), 5),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"attr.shell\":{\"$phrase\":\"waterproof nylon\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"all\":{\"$phrase\":\"packed snow\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_def, '{\"filter\":{\"attr.shell\":{\"$phrase\":\"waterproof nylon\"}}}')", (), 1),
+        ]:
+            c, t = trace_text(cql, params)
+            assert c == expected_cnt and 'JSON documents from lists' in t, (cql, c, t)
+        # Paths without positions (empty phrase_paths, omitted body, default collecting path, wide >= 256 phrase) read rows
+        wide_expr = f'{{"filter":{{"title":{{"$phrase":{{"query":"start {filler160} end","slop":100}}}}}}}}'
+        for cql, params, expected_cnt in [
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_nopos, '{\"filter\":{\"title\":{\"$phrase\":\"safe a route\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"body\":{\"$phrase\":\"packed snow\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_def, '{\"filter\":{\"all\":{\"$phrase\":\"packed snow\"}}}')", (), 1),
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, %s)", (wide_expr,), 1),
+        ]:
+            c, t = trace_text(cql, params)
+            assert c == expected_cnt and 'the lists cannot decide the filter' in t, (cql, c, t)
     finally:
-        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra'):
+        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra', 'phrase_extra'):
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
     # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters
     count_queries = [
@@ -895,6 +997,9 @@ def run(session):
         "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"$not\":{\"all\":{\"$match\":\"river\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$or\":[{\"price\":12},{\"price\":24}]}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"tags\":\"walk\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":\"river trails\"}}}')",
+        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$phrase\":\"river trails\"}}}}')",
+        "SELECT count(*) FROM guide.posts WHERE expr(by_post, '{\"filter\":{\"title\":{\"$phrase\":\"winter trail\"}}}')",
         "SELECT count(*) FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":41}}}}')",
         # Still reads rows
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$like\":\"River %\"}}}')",
@@ -902,7 +1007,8 @@ def run(session):
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$regexp\":\"River .*\"}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"$not\":{\"title\":{\"$fuzzy\":\"River Birdsx\"}}}}')",
-        "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$phrase\":\"river trails\"}}}')",
+        "SELECT count(*) FROM guide.posts WHERE expr(by_post, '{\"filter\":{\"body\":{\"$phrase\":\"packed snow\"}}}')",
+        "SELECT count(*) FROM guide.notes WHERE expr(by_note, '{\"filter\":{\"all\":{\"$phrase\":\"dry shelter\"}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"location\":{\"$geoWithin\":{\"circle\":{\"center\":{\"lat\":52.37,\"lon\":4.9},\"radius\":2000}}}}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"tags\":[\"walk\",\"river\"]}}')",
         "SELECT count(*) FROM guide.books WHERE expr(by_book, '{\"filter\":{\"edition\":{\"year\":2025,\"pages\":96}}}')",

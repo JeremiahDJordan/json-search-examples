@@ -104,6 +104,7 @@
   "minwords": "id\n2",
   "wholeregexp": "id\n4",
   "badregex": "Unknown operator, use $regexp, which matches the whole string (.*text.* for a part), at path 'filter.title.$regex'",
+  "phrasepath": "id\n1",
   "filters": [
     "1",
     "1, 3",

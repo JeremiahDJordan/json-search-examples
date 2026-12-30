@@ -383,3 +383,7 @@ WHERE expr(by_book, '{"filter":{"code":{"$regexp":"[A-Z]_[0-9]{2}%"}}}');
 -- badregex
 SELECT id FROM guide.books
 WHERE expr(by_book, '{"filter":{"title":{"$regex":"River"}}}');
+
+-- phrasepath
+SELECT id FROM guide.posts
+WHERE expr(by_post, '{"filter":{"title":{"$phrase":"winter trail"}}}');

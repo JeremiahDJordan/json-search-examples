@@ -39,7 +39,7 @@ You can filter and sort on any ordinary document path without an options clause.
 
 ## Choose options
 
-Use comma-separated paths such as `edition.year`. Spaces around entries are trimmed. Omit empty lists. Empty or repeated paths, digit-only segments, leading `$` and paths rooted at `_id` are refused. A wildcard (`*`) is allowed only as the final segment after a dot in `text_paths` (and in `typing_paths` or per-path analyzer options for the same path) and as a source in `sources.<path>`, never in `pattern_paths` or as a collecting path itself.
+Use comma-separated paths such as `edition.year`. Spaces around entries are trimmed. Omit empty lists, except `'phrase_paths': ''` to keep no word positions. Empty or repeated paths, digit-only segments, leading `$` and paths rooted at `_id` are refused. A wildcard (`*`) is allowed only as the final segment after a dot in `text_paths` (and in `typing_paths`, `phrase_paths` or per-path analyzer options for the same path) and as a source in `sources.<path>`, never in `pattern_paths` or as a collecting path itself.
 
 | Option and example | Default | What you pay for |
 |---|---|---|
@@ -48,7 +48,8 @@ Use comma-separated paths such as `edition.year`. Spaces around entries are trim
 | `index_analyzer` · `english` | `standard` | Default analyzer that splits strings into words on write for all text paths. English also removes common words and reduces words to stems. Add a dot and a path, such as `index_analyzer.tags`, to set one path’s own analyzer. Requires text paths. |
 | `query_analyzer` · `english` | The index analyzer | Default analyzer for read-time input. Add a dot and a path, such as `query_analyzer.tags`, for one path. A path with its own `index_analyzer` ignores the default `query_analyzer` unless it also has its own. Requires `index_analyzer` (or that path’s `index_analyzer`). Different rules can lose matches. |
 | `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths (excluding paths with `sources.<path>`). Adds a second field per path unless that path’s index analyzer is already `standard`. |
-| `pattern_paths` · `title` | None | For leading wildcards in `$like`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
+| `phrase_paths` · `title` | All `text_paths` except collecting paths | Keep word positions so `$phrase` (also under `$not` and `$nor`) and `count(*)` need not read documents. With this option, only the named paths keep positions, so name a collecting path together with any others if needed; use `''` for none. Leave out long texts in which nobody searches for phrases. Keeping positions makes the index files about a third larger, and each new document takes somewhat more processor time. |
+| `pattern_paths` · `title` | None | For leading wildcards in `$like` and `$regexp`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
 | `vector_column` · `embedding` | The only regular float vector | Choose a column for `$vector` if several exist. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
 | `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
 
@@ -100,7 +101,7 @@ id
 
 <!-- end -->
 
-When products or documents carry different member names inside an object, put a trailing wildcard such as `attributes.*` in `text_paths` instead of listing each member. It covers every direct string and string-array member of that object in one analyzed field, keeping within the 64-field limit. You can also list `attributes.*` in `typing_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*`, but not in `pattern_paths`. A member listed by itself beside `attributes.*` gets its own field and analyzer instead of sharing the wildcard field. See [searching object members](05-text.md#search-object-members).
+When products or documents carry different member names inside an object, put a trailing wildcard such as `attributes.*` in `text_paths` instead of listing each member. It covers every direct string and string-array member of that object in one analyzed field, keeping within the 64-field limit. You can also list `attributes.*` in `typing_paths`, `phrase_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*`, but not in `pattern_paths`. A member listed by itself beside `attributes.*` gets its own field and analyzer instead of sharing the wildcard field. See [searching object members](05-text.md#search-object-members).
 
 To search several fields together as one text, list a collecting path in `text_paths` and name its sources with `sources.<path>`, such as `'text_paths': 'title,all'` and `'sources.all': 'title,body,tags,attributes.*'`. The source paths do not need to appear in `text_paths` themselves, and a collecting path with one source gives that text a second analyzer. Collecting paths duplicate their sources’ words in the index and cannot end in `.*`, be sources themselves or appear in `typing_paths`. See [collecting several paths](05-text.md#collect-several-paths).
 

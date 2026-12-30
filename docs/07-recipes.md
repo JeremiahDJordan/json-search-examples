@@ -27,7 +27,7 @@ At `ONE` or `LOCAL_ONE`, `SELECT count(*)` with only `expr(...)` can count direc
 | | Counted from the index | Reads rows |
 |---|---|---|
 | Filter | Equality with a single value, ranges, `$in`, `$exists`, `$size`, `$elemMatch`, and AND, OR and NOT of them | Equality with a whole array or object, `$geoWithin`, `_id` |
-| Text | `$match` with words, prefixes, word patterns (`like` and `regex`) and typing errors, and `$like` without a wildcard | `$phrase`, `$fuzzy`, `$regexp` and `$like` with a wildcard |
+| Text | `$match` with words, prefixes, word patterns (`like` and `regex`) and typing errors, `$phrase` on paths with word positions (width plus slop under 256), and `$like` without a wildcard | `$phrase` without word positions or with width plus slop of 256 or more, `$fuzzy`, `$regexp` and `$like` with a wildcard |
 | Query | Only `expr(...)` in `WHERE`, at `ONE` or `LOCAL_ONE` | A `sort`, a `LIMIT`, a partition or token range, or a higher consistency level |
 | Table | A simple primary key and no TTL | Clustering columns, masked columns or a default TTL |
 

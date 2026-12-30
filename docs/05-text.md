@@ -103,7 +103,56 @@ id
 
 <!-- end -->
 
-The index finds every document containing all words of the phrase, and Cassandra reads those documents to check word positions. Put another selective condition beside a phrase of frequent words so the query stays within its cost limit. Under `$not` or `$nor`, Cassandra reads every document that the other conditions let through.
+The index keeps the places of the words and compares them, also under `$not` and `$nor`, so no document is read for a phrase. By default all `text_paths` (including wildcard paths such as `attributes.*`) keep word positions, except collecting paths (`sources.<path>`), whose words would otherwise be stored twice.
+
+Use `phrase_paths` to name which `text_paths` keep word positions, or `''` for none. When `phrase_paths` is set, only the named paths keep them, so name a collecting path together with any others if you want positions on it too. Leave out long texts where nobody searches for phrases; see [index options](02-index.md#choose-options).
+
+At a path without word positions, `$phrase` still works. The index finds every document containing all words of the phrase and Cassandra reads those documents, so a phrase of frequent words can be too expensive without another condition, and under `$not` or `$nor` Cassandra reads every document that the other conditions let through. A phrase whose words, together with its `slop`, are 256 places apart or more is checked in the documents as well.
+
+In [posts.cql](examples/posts.cql), `phrase_paths` keeps word positions only on `title` and leaves them off `body`.
+
+<!-- example posts.cql -->
+
+```cql
+CREATE TABLE IF NOT EXISTS guide.posts (
+    id int PRIMARY KEY, doc text
+);
+
+CREATE CUSTOM INDEX IF NOT EXISTS by_post ON guide.posts (doc)
+USING 'org.apache.cassandra.index.sai.json.JsonIndex'
+WITH OPTIONS = {
+    'text_paths':'title,body',
+    'phrase_paths':'title',
+    'index_analyzer':'english'
+};
+
+INSERT INTO guide.posts (id,doc) VALUES
+(1,'{"title":"Winter trail report","body":"Packed snow on the ridge"}');
+
+INSERT INTO guide.posts (id,doc) VALUES
+(2,'{"title":"Trail conditions in winter","body":"Muddy near the creek"}');
+
+INSERT INTO guide.posts (id,doc) VALUES
+(3,'{"title":"Summer camp notes","body":"Dry wood near the ridge"}');
+```
+
+<!-- end -->
+
+Searching `title` for `winter trail` checks word positions in the index and returns only post 1 (post 2 has the words in another order). Phrase searches on `body` still work by reading candidate documents.
+
+<!-- example phrasepath -->
+
+```cql
+SELECT id FROM guide.posts
+WHERE expr(by_post, '{"filter":{"title":{"$phrase":"winter trail"}}}');
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
 
 For best matches first, put the words in `sort`. By default **any** word can match. Always give a limit up to 1,000.
 
@@ -387,7 +436,7 @@ id
 
 Ranked scores under `attributes.*` use the combined length of all members in that field together, and all members count as one path for word rarity. If a specific member, such as `attributes.code`, is also listed by itself in `text_paths`, that member gets its own field, analyzer and field length, and its words are omitted from `attributes.*`.
 
-A wildcard is allowed only after a dot at the end of a path (`attributes.*`, `a.b.*`), never `*` alone, `a.*.b` or `a.*.*`. You can list `attributes.*` in `typing_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*` when it is in `text_paths`, but `pattern_paths` refuses wildcards.
+A wildcard is allowed only after a dot at the end of a path (`attributes.*`, `a.b.*`), never `*` alone, `a.*.b` or `a.*.*`. You can list `attributes.*` in `typing_paths`, `phrase_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*` when it is in `text_paths`, but `pattern_paths` refuses wildcards.
 
 In the index, a word and its member name together take at most 1,024 bytes (including a 1-byte separator, so up to 1,023 UTF-8 bytes for ordinary names). Longer words are skipped on write with a warning and rejected in queries. A word pattern (other than `"%"`) or a fuzzy search accepts a member name of up to 499 bytes.
 
@@ -438,7 +487,7 @@ id
 
 <!-- end -->
 
-A collecting path supports `$match`, `$phrase` and ranked search (`$search` or `sort`) with its own analyzer, and counts from the index under the same rules as other text paths. It indexes strings, numbers as written (so `1000` does not find `1e3` and `12.5` does not find `12.50`), booleans (`true` and `false`), dates in ISO 8601 UTC (`2020-03-01T12:00:00Z`), UUIDs, object ids and one-level arrays of those. Nulls, `$binary` values, nested arrays and deeper objects are skipped. Each value stays separate for phrases, so no phrase crosses from one source, array element or object member into the next, even with `slop`.
+A collecting path supports `$match`, `$phrase` and ranked search (`$search` or `sort`) with its own analyzer, and counts from the index under the same rules as other text paths (omitting word positions unless it is named in `phrase_paths`, so `$phrase` on it reads documents unless listed there). It indexes strings, numbers as written (so `1000` does not find `1e3` and `12.5` does not find `12.50`), booleans (`true` and `false`), dates in ISO 8601 UTC (`2020-03-01T12:00:00Z`), UUIDs, object ids and one-level arrays of those. Nulls, `$binary` values, nested arrays and deeper objects are skipped. Each value stays separate for phrases, so no phrase crosses from one source, array element or object member into the next, even with `slop`.
 
 A collecting path fits best when a search spans the whole document with one combined length and one BM25 score across all parts, or when an `all` search must find words spread across several fields and dynamic object members (`attributes.*`) without naming each field in the query. Name separate paths in `$search` instead when fields need different weights (a collecting path scores every source equally) or when extra index space matters. Every collecting path stores another copy of its sources’ words and counts them again toward the per-document word and byte limits.
 
