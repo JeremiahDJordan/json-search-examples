@@ -104,7 +104,8 @@ git -C "$CASSANDRA_REPO" archive --format=tar.gz cassandra-5.0.9 LICENSE.txt NOT
    `POST /ask`. [app.py](app.py) keeps collection and any selected section and kind.
 2. [search.py](search.py) passes the full question to the English analyzer. It binds the
    following JSON string to the single marker of a prepared statement. The weights give a match
-   in a heading more influence than a match in the body.
+   in a heading more influence than a match in the body. With `tie_breaker`, a word that is in
+   the heading and in the body adds 30% of its score in the body, too.
 
 ```cql
 SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
@@ -115,6 +116,7 @@ SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
   "filter": {"collection": "Apache Cassandra"},
   "sort": {"$search": {
     "query": "How do I list snapshots?",
+    "tie_breaker": 0.3,
     "path": {"title": 2, "heading": 3, "text": 1}
   }}
 }
@@ -149,6 +151,7 @@ the packing list out of both rankings.
   "filter": {"collection": "Workshop", "section": "Schedule"},
   "sort": {"$search": {
     "query": "Where is the workshop?",
+    "tie_breaker": 0.3,
     "path": {"title": 2, "heading": 3, "text": 1}
   }}
 }

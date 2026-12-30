@@ -30,7 +30,7 @@ class Search:
 
     def retrieve(self, question):
         expression = {"filter": self.filters} if self.filters else {}
-        sort = {"$search": {"query": question, "path": {"title": 2, "heading": 3, "text": 1}}}
+        sort = {"$search": {"query": question, "tie_breaker": 0.3, "path": {"title": 2, "heading": 3, "text": 1}}}
         words = self.read("Words", self.library.search, json.dumps({**expression, "sort": sort}, ensure_ascii=False))
         vector = next(encoder().query_embed(question))
         meaning = self.read("Meaning", self.library.nearest, json.dumps(expression, ensure_ascii=False), vector.tolist())
