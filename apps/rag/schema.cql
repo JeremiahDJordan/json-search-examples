@@ -9,7 +9,7 @@ CREATE TABLE IF NOT EXISTS ${keyspace}.passages (
 
 CREATE CUSTOM INDEX IF NOT EXISTS passages_json ON ${keyspace}.passages (doc)
 USING 'org.apache.cassandra.index.sai.json.JsonIndex'
-WITH OPTIONS = {'text_paths': 'title,heading,text', 'index_analyzer': 'english'};
+WITH OPTIONS = {'text_paths': 'title,heading,text', 'phrase_paths': '', 'index_analyzer': 'english'};
 
 CREATE CUSTOM INDEX IF NOT EXISTS by_embedding ON ${keyspace}.passages (embedding)
 USING 'StorageAttachedIndex' WITH OPTIONS = {'similarity_function': 'cosine'};

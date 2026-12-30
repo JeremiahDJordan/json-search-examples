@@ -57,7 +57,7 @@ SELECT doc FROM gear WHERE expr(gear_search, ?)
 ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}
 ```
 
-1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches against the collecting path `all`, which combines `name`, `brand`, `tags`, `subcategory` and `description` into one analyzed field. All words must match, even across those sources. The English analyzer stems plurals. Fuzzy matching permits two edits after the first character.
+1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches against the collecting path `all`, which combines `name`, `brand`, `tags`, `subcategory` and `description` into one analyzed field. All words must match, even across those sources. The English analyzer stems plurals. The shop has no phrase search, so an empty `phrase_paths` leaves the positions of the words out of the index. Fuzzy matching permits two edits after the first character.
 
 ```json
 {

@@ -58,7 +58,8 @@ No browser build or writable home directory is needed.
 
 [database.py](database.py) creates the keyspace, tables and indexes from the [schema.cql](schema.cql) template.
 It substitutes the configured keyspace, data centre and replication factor. Existing schema stays
-as it is. Use NetworkTopologyStrategy with three replicas per data centre in production. This example
+as it is. The app has no phrase search, so an empty `phrase_paths` leaves the positions of the words
+out of the index. Use NetworkTopologyStrategy with three replicas per data centre in production. This example
 uses one data centre and LOCAL_QUORUM for reads and writes, except vector searches, which use
 LOCAL_ONE and read one replica. Right after an upload, a vector search can still miss the change,
 because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it.
