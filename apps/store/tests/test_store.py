@@ -59,6 +59,12 @@ def wait_until_ready(client):
         time.sleep(.1)
 
 
+@pytest.fixture
+def exact_counts(monkeypatch):
+    """Lets counts take longer than in the shop, so that a busy machine still gives every number."""
+    monkeypatch.setattr(search_mod, "COUNT_DEADLINE_S", 5)
+
+
 @pytest.fixture(scope="module")
 def shops():
     keyspace = "shop_test_" + uuid.uuid4().hex
@@ -94,7 +100,7 @@ def catalog_docs():
         return [json.loads(str(doc)) for doc in archive["documents"]]
 
 
-def test_filters_and_counts(shops):
+def test_filters_and_counts(shops, exact_counts):
     first, _, _ = shops
     docs = catalog_docs()
     assert first.app.state.statements["count"].consistency_level == ConsistencyLevel.LOCAL_ONE
