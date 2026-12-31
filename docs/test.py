@@ -958,6 +958,8 @@ def run(session):
             ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"attr.shell\":{\"$phrase\":\"waterproof nylon\"}}}')", (), 1),
             ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"all\":{\"$phrase\":\"packed snow\"}}}')", (), 1),
             ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_def, '{\"filter\":{\"attr.shell\":{\"$phrase\":\"waterproof nylon\"}}}')", (), 1),
+            # A sort by a path doesn't change where the count comes from
+            ("SELECT count(*) FROM guide.phrase_extra WHERE expr(by_phrase_pos, '{\"filter\":{\"title\":{\"$phrase\":\"safe a route\"}},\"sort\":{\"title\":1}}')", (), 1),
         ]:
             c, t = trace_text(cql, params)
             assert c == expected_cnt and 'JSON documents from lists' in t, (cql, c, t)
@@ -973,7 +975,8 @@ def run(session):
             assert c == expected_cnt and 'the lists cannot decide the filter' in t, (cql, c, t)
     finally:
         for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra', 'phrase_extra'):
-            session.execute(f'DROP TABLE IF EXISTS guide.{tbl}')
+            # A drop flushes the other tables, too, which takes a while on a slow disk
+            session.execute(f'DROP TABLE IF EXISTS guide.{tbl}', timeout=60)
     # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters
     count_queries = [
         # Covered by index counting
