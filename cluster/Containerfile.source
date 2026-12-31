@@ -19,4 +19,5 @@ FROM scratch AS files
 COPY --from=builder /src/bin /bin
 COPY --from=builder /src/lib /lib
 COPY --from=builder /src/conf /conf
+COPY --from=builder /src/pylib/cqlshlib /pylib/cqlshlib
 COPY --from=builder /src/build/*.jar /build/

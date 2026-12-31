@@ -10,7 +10,7 @@ fi
 src=$(cd "$1" && pwd -P)
 cd "${0%/*}/.."
 cluster/check-dist.sh
-for file in bin/cassandra bin/cassandra.in.sh bin/nodetool conf/cassandra_latest.yaml lib; do
+for file in bin/cassandra bin/cassandra.in.sh bin/nodetool bin/cqlsh.py conf/cassandra_latest.yaml lib pylib/cqlshlib; do
     [[ -e $src/$file ]] || { echo "Missing $file in the server build" >&2; exit 1; }
 done
 jars=("$src"/build/*.jar)
@@ -20,6 +20,8 @@ stage=$(mktemp -d dist/import.XXXXXXXX)
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/build"
 cp -R "$src"/{bin,conf,lib} "$stage/"
+mkdir "$stage/pylib"
+cp -R "$src/pylib/cqlshlib" "$stage/pylib/"
 cp "${jars[@]}" "$stage/build/"
 cluster/check-dist.sh
 rm -rf dist/server

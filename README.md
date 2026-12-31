@@ -107,7 +107,7 @@ The script prints the commit and fetches a shallow copy into a temporary directo
 
 The next build checks the branch tip and skips compilation if the commit matches. Set `SERVER_REPO` to another Git repository or `SERVER_BRANCH` to a branch name or full commit ID. Use `REBUILD_SERVER=1 ./examples build` to force a fresh build. The `up` command never fetches source.
 
-If you already have a suitable server build, pass the checkout containing `bin/`, `conf/`, `lib/` and `build/*.jar` to the import script.
+If you already have a suitable server build, pass the checkout containing `bin/`, `conf/`, `lib/`, `pylib/` and `build/*.jar` to the import script.
 
 ```sh
 ./cluster/import-server.sh /path/to/built-server
@@ -160,7 +160,7 @@ The script labels the resources it creates with `project=json-search-examples`. 
 The runtime Containerfiles pin the multi-architecture digests of the Red Hat UBI 9.8 builder and UBI Micro 9.8 runtime images. The builder installs into an empty root with DNF, disables weak dependencies, skips documentation and removes the package cache. UBI Micro has no package manager. Each service runs as UID 1001 with a read-only root, a temporary filesystem at `/tmp` and its own named data volume.
 
 * [Cassandra](cluster/Containerfile.cassandra) includes headless OpenJDK 21, the server, nodetool and utilities used by the launch scripts. The foreground JVM drains on SIGTERM.
-* [Python](cluster/Containerfile.python) builds a separate cqlsh image and one image per app. The builder installs wheels for Python 3.12 and runs each app's `fetch_models.py` to verify model files before copying them into the image. Runtime writes go to `/data` or `/tmp`. Models stay read-only.
+* [Python](cluster/Containerfile.python) builds a separate image for the server's own cqlsh and one image per app. The builder installs wheels for Python 3.12 and runs each app's `fetch_models.py` to verify model files before copying them into the image. Runtime writes go to `/data` or `/tmp`. Models stay read-only.
 
 ## Tested here
 

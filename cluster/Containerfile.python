@@ -15,11 +15,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PYTHONPATH=/packages HOME=/tmp
 USER 1001:1001
 
 FROM builder AS shell
-RUN python3.12 -m pip install --no-cache-dir --target /packages cqlsh==6.2.2 cassandra-driver==3.30.1
+RUN python3.12 -m pip install --no-cache-dir --target /packages cassandra-driver==3.30.1 wcwidth==0.9.6
 
 FROM python AS tools
 COPY --from=shell /packages /packages
-ENTRYPOINT ["/packages/bin/cqlsh"]
+COPY dist/server/bin/cqlsh.py /cqlsh/bin/
+COPY dist/server/pylib/ /cqlsh/pylib/
+ENTRYPOINT ["python3.12", "/cqlsh/bin/cqlsh.py"]
 
 FROM builder AS wheels
 WORKDIR /app

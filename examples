@@ -15,7 +15,7 @@ esac
 
 has_server() {
     local jars=("$1"/build/*.jar)
-    [[ -f ${jars[0]} ]]
+    [[ -f ${jars[0]} && -d $1/pylib/cqlshlib ]]
 }
 
 requirements=("$engine")
@@ -116,7 +116,7 @@ server() (
     git -C "$stage/src" checkout --detach -q FETCH_HEAD
     build_image source "${options[@]}" -f cluster/Containerfile.source \
         --output "type=local,dest=$stage/server" "$stage/src"
-    has_server "$stage/server" || die 'Server build produced no jar'
+    has_server "$stage/server" || die 'Server build is incomplete'
     echo "$commit" > "$stage/server/.commit"
     rm -rf dist/server
     mv "$stage/server" dist/server
@@ -126,7 +126,7 @@ build() {
     check_space build 4096 8192
     server
     build_image cassandra -f cluster/Containerfile.cassandra .
-    build_image tools --target tools -f cluster/Containerfile.python cluster
+    build_image tools --target tools -f cluster/Containerfile.python .
     if [[ $1 == all ]]; then
         build_image rag --target app --build-arg ANSWER_MODEL -f cluster/Containerfile.python apps/rag
         build_image store --target app --build-arg MODEL_CODE=store -f cluster/Containerfile.python apps/store
