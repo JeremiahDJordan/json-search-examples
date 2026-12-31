@@ -124,7 +124,9 @@ id
 
 <!-- end -->
 
-To require part of the query, set `minimum_should_match` to a positive integer or a percentage from `"1%"` to `"100%"` (`0` and `"0%"` are refused). Percentages round down to at least 1 word, and a count above the analyzed word count matches nothing. Repeated words count twice here, while for BM25 over ordinary columns only different words count. On `guide.items`, `"75%"` requires three of four words and matches *Trail Socks*.
+To require part of the query, set `minimum_should_match` to a positive integer or a percentage from `"1%"` to `"100%"` (`0` and `"0%"` are refused). Percentages round down to at least 1 word, and a count above the number of words matches nothing.
+
+Every typed word counts, repetitions too: `'new york new jersey'` at `'75%'` needs three of its four words, so a text with *new* and *york* matches and one with only *york* and *jersey* doesn't. Terms that an analyzer puts at one position, such as synonyms, are one word. BM25 over ordinary columns counts the same way. On `guide.items`, `"75%"` requires three of four words and matches *Trail Socks*.
 
 <!-- example minwords -->
 

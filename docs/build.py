@@ -115,6 +115,7 @@ def page_html(page, index):
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title} · Cassandra JSON search</title>
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="guide.css">
 <script src="guide.js"></script></head>
 <body><a class="skip" href="#main">Skip to article</a>
@@ -137,6 +138,7 @@ def redirect_html(target):
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
 <meta http-equiv="refresh" content="0; url={target}">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="canonical" href="{target}">
 <title>Moved · Cassandra JSON search</title>
 <script>location.replace({target!r} + location.hash);</script></head>
@@ -156,7 +158,7 @@ def build():
             entry = zipfile.ZipInfo('examples/' + file.name)
             entry.external_attr = (0o100755 if file.suffix == '.sh' else 0o100644) << 16
             archive.writestr(entry, file.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
-    for asset in ['guide.css', 'guide.js']:
+    for asset in ['guide.css', 'guide.js', 'icon.svg']:
         shutil.copy(ROOT / asset, SITE)
     for index, page in enumerate(PAGES):
         (SITE / url(page)).write_text(page_html(page, index))

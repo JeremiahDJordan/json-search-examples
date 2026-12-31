@@ -1109,8 +1109,29 @@ def run(session):
             "SELECT id FROM guide.typ_extra ORDER BY (doc.a, doc.b) BM25 OF 'runn' LIMIT 5 WITH bm25_options = {'prefix': 'true'}")] == [1]
         assert sorted(r.id for r in session.execute(
             "SELECT id FROM guide.typ_extra ORDER BY (doc.a, doc.b) BM25 OF 'run' LIMIT 5 WITH bm25_options = {'prefix': 'true'}")) == [1, 2]
+
+        # Every typed word counts for minimum_should_match, on paths and on ordinary columns
+        session.execute('CREATE TABLE IF NOT EXISTS guide.min_extra (id int PRIMARY KEY, body text, doc text)')
+        wait_schema('min_extra')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_min_doc ON guide.min_extra (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex' WITH OPTIONS = {'text_paths': 'body'}")
+        wait_schema('min_extra', 'by_min_doc')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_min_body ON guide.min_extra (body) "
+            "USING 'StorageAttachedIndex' WITH OPTIONS = {'index_analyzer': 'standard'}")
+        wait_schema('min_extra', 'by_min_body')
+        for row_id, body in enumerate(('new york', 'new jersey', 'york jersey'), 1):
+            session.execute('INSERT INTO guide.min_extra (id, body, doc) VALUES (%s, %s, %s)',
+                            (row_id, body, json.dumps({'body': body})))
+        for target in ('body', 'doc.body'):
+            for minimum, want in (("'75%'", [1, 2]), ('3', [1, 2]), ('2', [1, 2, 3]), ('5', [])):
+                got = sorted(r.id for r in session.execute(
+                    f"SELECT id FROM guide.min_extra ORDER BY {target} BM25 OF 'new york new jersey' LIMIT 5 "
+                    f"WITH bm25_options = {{'minimum_should_match': {minimum}}}"))
+                assert got == want, (target, minimum, got)
     finally:
-        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra',
+        for tbl in ('min_extra', 'attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra',
                     'desc_msgs', 'regexp_extra', 'phrase_extra', 'static_shelf', 'geo_extra',
                     'col_extra', 'an_extra', 'typ_extra'):
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}', timeout=60)
