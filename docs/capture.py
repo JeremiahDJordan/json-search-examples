@@ -116,7 +116,7 @@ def folio(page, theme):
          ('.passage[open] small a', 'Open the original page', 330, 1150),
          ('#steps summary', 'Open a search', 1225, 675),
          ('#steps pre', 'CQL', 1225, 740),
-         ('#steps small + pre', 'Bound JSON', 1225, 878))
+         ('#steps small + pre', 'Bound JSON', 1225, 935))
 
 
 def search(page, theme):
@@ -128,12 +128,12 @@ def search(page, theme):
     page.reload()
     page.locator('.product-card').first.wait_for()
     page.locator('#open-trace-btn').click()
-    card = page.locator('.trace-card').filter(has_text='"sort"').first
+    card = page.locator('.trace-card', has=page.locator('summary', has_text='top ·')).first
     card.evaluate("card => { card.id = 'shown' }")
     page.locator('#shown').evaluate("card => card.scrollIntoView({block: 'center'})")
     save(page, 'store/images/quickstart-queries', theme, (300, 0, 880, 900),
          ('#shown summary', 'The product search', 370, 180),
-         ('#shown pre', 'Read the CQL and JSON', 340, 420))
+         ('#shown pre', 'Read the CQL and JSON', 340, 340))
 
 
 def admin(page, theme):

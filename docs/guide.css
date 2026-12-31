@@ -70,6 +70,7 @@ th:nth-child(2):not(:last-child) { width: 21% }
 #try-each-operator ~ table th:first-child { width: 27% }
 #try-each-operator ~ table th:nth-child(2) { width: 56% }
 #diagnose-a-refusal ~ table th:first-child { width: 55% }
+:is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table th:first-child { width: 52% }
 code { font: .885em/1.6 var(--mono); color: var(--brand); background: var(--panel); border-radius: 4px; padding: .08em .24em }
 .snippet { margin: 18px 0; background: var(--code); color: #e1efeb; border-radius: 10px; border: 1px solid var(--line) }
 .snippet.text { background: var(--panel); color: var(--ink) }
@@ -124,6 +125,11 @@ main:focus { outline: none }
 main { scroll-margin-top: 75px }
 td .copy { padding: 5px 8px; margin-left: 5px; color: var(--brand); border: 1px solid var(--line) }
 @media(max-width:520px) {
+  :is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table { display: block }
+  :is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden }
+  :is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table tr { display: grid; gap: 6px; padding-block: 12px; border-bottom: 1px solid var(--line) }
+  :is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table td { border: 0; padding: 0; font-size: 15px }
+  :is(#in-opensearch-and-in-cql, #in-the-data-api-and-in-cql) + p + table td:last-child::before { content: "CQL · "; color: var(--muted) }
   main:has(#diagnose-a-refusal) table { display: block }
   main:has(#diagnose-a-refusal) thead { position: absolute; clip-path: inset(100%); width: 1px; overflow: hidden }
   main:has(#diagnose-a-refusal) tr { display: grid; gap: 6px; padding-block: 12px; border-bottom: 1px solid var(--line) }

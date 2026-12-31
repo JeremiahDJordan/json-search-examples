@@ -17,6 +17,7 @@ python3 load.py
 python3 search.py
 python3 fusion.py
 python3 facets.py
+python3 filter_builder.py
 node books.js
 ./run-java.sh
 ```

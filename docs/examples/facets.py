@@ -5,8 +5,7 @@ from search import read
 
 
 def counts(session, prepared, ceiling):
-    expr = {'filter': {'price': {'$lte': ceiling}}}
-    query = prepared.bind((json.dumps(expr, allow_nan=False),))
+    query = prepared.bind((float(ceiling),))
     query.fetch_size = 5
     totals = Counter()
     state = None
@@ -22,5 +21,6 @@ def counts(session, prepared, ceiling):
 if __name__ == '__main__':
     with cluster() as client:
         session = client.connect()
-        prepared = session.prepare('SELECT doc FROM guide.books WHERE expr(by_book, ?)')
+        prepared = session.prepare(
+            'SELECT doc FROM guide.books WHERE doc.price <= (double) ?')
         print(counts(session, prepared, 20))

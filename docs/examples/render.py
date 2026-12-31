@@ -9,23 +9,23 @@ ROOT = HERE.parent
 queries = dict(re.findall(r'-- (\w+)\n([^;]+;)', (HERE / 'queries.cql').read_text()))
 filters = json.loads((HERE / 'filters.json').read_text())
 fixes = {
-    'wrongsort': 'Choose one order or combine results in the application.',
-    'aggregates': 'Use CQL count(*) with a filter for each bucket.',
-    'invalidpath': 'Search an analyzed path or recreate the index with it in text_paths.',
+    'selectpath': 'Select the document column (`SELECT doc`) and read fields in your application.',
+    'baremarker': 'Add a CQL type cast before the marker, such as `(double) ?` or `IN (list<text>) ?`.',
+    'invalidpath': 'Search an analyzed path or recreate the index with it in `text_paths`.',
     'dollar': 'Rename that field before writing.',
-    'limit': 'Add LIMIT to the SELECT. Use a filter alone to count.',
-    'annlimit': 'Set a CQL LIMIT from 1 to 1,000.',
-    'rerank': 'Set rerank_k to at least LIMIT, 0 or less to turn reranking off, or leave it unset.',
-    'twoorders': 'Remove sort from the expression when using ORDER BY embedding ANN OF.',
+    'baddate': 'Pass whole milliseconds since 1970 inside `{"$date": ...}`, or store an ISO string directly without `$date`.',
+    'limit': 'Add `LIMIT` (1 to 1,000) to the `SELECT`.',
+    'annlimit': 'Set a CQL `LIMIT` from 1 to 1,000.',
+    'rerank': 'Set `rerank_k` to at least `LIMIT`, `0` or less to turn reranking off, or omit it.',
+    'twoorders': 'Remove `sort` from `expr` when using CQL `ORDER BY`.',
     'badvector': 'Check the embedding model and dimension.',
-    'candidates': 'Raise candidates to LIMIT or omit candidates.',
-    'duplicate': 'Use an explicit $and for two tests of one path.',
-    'vectorcount': 'Count the filter alone. Vector search only returns a bounded list.',
-    'invalidgroup': 'Move $not outside the path.',
-    'invalidversion': 'Omit v or send 1.',
-    'tooexpansive': 'Supply at least one literal character.',
-    'badtype': 'Use best_fields_per_word, cross_fields, best_fields or most_fields, or omit type.',
-    'badregex': 'Use `$regexp` for a whole string (`.*text.*` for a part), or `$match` with `regex` for a single word.',
+    'vectorcount': 'Count the filter alone without `ANN OF` or vector sort.',
+    'badtype': 'Use `best_fields_per_word`, `cross_fields`, `best_fields` or `most_fields`, or omit `type`.',
+    'badplace': 'Write a non-negative array index without leading zeros (`doc.tags[0]`).',
+    'mixedor': 'Keep `OR` and `NOT` on paths of one document column, and put parentheses around `OR` beside `AND` (`id = 1 AND (doc.a = 1 OR doc.b = 2)`).',
+    'bothlangs': 'Use `query` for OpenSearch or `filter` for the Data API, not both.',
+    'ossorttext': 'Append `.keyword` when sorting or filtering a `text_paths` field by whole value in OpenSearch `expr`.',
+    'aggregates': 'Use CQL `count(*)` per bucket (`FACET` counts table columns, not document paths).',
 }
 
 
@@ -35,10 +35,9 @@ def fence(language, value):
 
 def expand(name, expected):
     if name == 'filters':
-        rows = ['| Test | Condition in filter | IDs |', '|---|---|---|']
-        for (label, obj), ids in zip(filters, expected['filters'], strict=True):
-            value = json.dumps(obj, separators=(',', ':'))
-            rows.append(f'| {label} | `{value}` | {ids or "none"} |')
+        rows = ['| Test | Condition in WHERE | IDs |', '|---|---|---|']
+        for (label, cond), ids in zip(filters, expected['filters'], strict=True):
+            rows.append(f'| {label} | `{cond}` | {ids or "none"} |')
         return '\n'.join(rows)
     if name == 'errors':
         rows = ['| Server message | What to do |', '|---|---|']

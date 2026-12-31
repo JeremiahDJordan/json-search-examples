@@ -15,11 +15,10 @@ async function books(tag) {
     localDataCenter: process.env.CASSANDRA_LOCAL_DC || 'datacenter1'
   });
   try {
-    const query = 'SELECT id FROM guide.books WHERE expr(by_book, ?) LIMIT 5';
-    const expression = JSON.stringify({ filter: { tags: tag }, sort: { price: 1 } });
+    const query = 'SELECT id FROM guide.books WHERE doc.tags = (text) ? ORDER BY doc.price LIMIT 5';
     const options = { prepare: true, fetchSize: 2, consistency: types.consistencies.localQuorum };
     const ids = await retryRead(async () => {
-      const rows = await client.execute(query, [expression], options);
+      const rows = await client.execute(query, [tag], options);
       const pageIds = [];
       for await (const row of rows) pageIds.push(row.id);
       return pageIds;

@@ -9,7 +9,6 @@ import com.datastax.oss.driver.api.core.CqlSessionBuilder;
 import com.datastax.oss.driver.api.core.cql.BoundStatement;
 import com.datastax.oss.driver.api.core.cql.PreparedStatement;
 import com.datastax.oss.driver.api.core.cql.Row;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class Books
 {
@@ -27,11 +26,9 @@ public class Books
         try (CqlSession session = builder.build())
         {
             PreparedStatement query = session.prepare(
-                "SELECT id FROM guide.books WHERE expr(by_book, ?) LIMIT 5");
+                "SELECT id FROM guide.books WHERE doc.tags = (text) ? ORDER BY doc.price LIMIT 5");
             String tag = args.length == 0 ? "walk" : args[0];
-            String expression = new ObjectMapper().writeValueAsString(
-                Map.of("filter", Map.of("tags", tag), "sort", Map.of("price", 1)));
-            BoundStatement statement = query.bind(expression).setPageSize(2)
+            BoundStatement statement = query.bind(tag).setPageSize(2)
                                            .setConsistencyLevel(ConsistencyLevel.LOCAL_QUORUM);
             for (Row row : ReadRetry.run(() -> session.execute(statement).all()))
                 System.out.println(row.getInt("id"));

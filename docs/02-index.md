@@ -39,19 +39,23 @@ You can filter and sort on any ordinary document path without an options clause.
 
 ## Choose options
 
-Use comma-separated paths such as `edition.year`. Spaces around entries are trimmed. Omit empty lists, except `'phrase_paths': ''` to keep no word positions. Empty or repeated paths, digit-only segments, leading `$` and paths rooted at `_id` are refused. A wildcard (`*`) is allowed only as the final segment after a dot in `text_paths` (and in `typing_paths`, `phrase_paths` or per-path analyzer options for the same path) and as a source in `sources.<path>`, never in `pattern_paths` or as a collecting path itself.
+Option lists take comma-separated paths such as `edition.year`, with surrounding spaces trimmed. Omit any option you do not need, except `'phrase_paths': ''` to turn off word positions.
+
+- Empty paths, repeated paths, digit-only segments, names starting with `$` and paths starting at `_id` are refused.
+- A trailing wildcard (`.*`) is allowed in `text_paths`, `typing_paths`, `phrase_paths`, per-path analyzer options (an analyzer splits text into searchable words) and `sources.<path>`.
+- Wildcards are refused in `pattern_paths` and as the name of a collecting path.
 
 | Option and example | Default | What you pay for |
 |---|---|---|
-| `text_paths` · `title,summary` | None | For `$match`, `$phrase` and ranked search, index words from strings and direct string array elements only. A path ending in `.*`, such as `attributes.*`, indexes the words of every direct member of that object in one field. Paths in `text_paths` can also be sorted and compared as whole values. Adds analysis, memory and disk use. |
-| `sources.<path>` · `sources.all`: `title,body,tags,attributes.*` | None | Collect values from several paths into one analyzed field listed in `text_paths`, using that path’s analyzer (or a second analyzer on one source). Indexes strings, numbers as written, booleans, dates, UUIDs, object ids and one-level arrays of them, plus `.*` object wildcards. Cannot end in `.*`, be a source itself or appear in `typing_paths`. Duplicates the words in the index and counts them again toward document size limits. |
-| `index_analyzer` · `english` | `standard` | Default analyzer that splits strings into words on write for all text paths. English also removes common words and reduces words to stems. Add a dot and a path, such as `index_analyzer.tags`, to set one path’s own analyzer. Requires text paths. |
-| `query_analyzer` · `english` | The index analyzer | Default analyzer for read-time input. Add a dot and a path, such as `query_analyzer.tags`, for one path. A path with its own `index_analyzer` ignores the default `query_analyzer` unless it also has its own. Requires `index_analyzer` (or that path’s `index_analyzer`). Different rules can lose matches. |
-| `typing_paths` · `title` | None | For `prefix: true`, keep lowercase words without stemming on a subset of text paths (excluding paths with `sources.<path>`). Adds a second field per path unless that path’s index analyzer is already `standard`. |
-| `phrase_paths` · `title` | All `text_paths` except collecting paths | Keep word positions so `$phrase` (also under `$not` and `$nor`) and `count(*)` need not read documents. With this option, only the named paths keep positions, so name a collecting path together with any others if needed; use `''` for none. Leave out long texts in which nobody searches for phrases. Keeping positions makes the index files about a third larger, and each new document takes somewhat more processor time. |
-| `pattern_paths` · `title` | None | For leading wildcards in `$like` and `$regexp`, index overlapping triples of characters on each write. Skip for literal prefixes, word searches and fuzzy matching. |
-| `vector_column` · `embedding` | The only regular float vector | Choose a column for `$vector` if several exist. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
-| `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost. Uses table compression options as a JSON string. Default chunks are 4 KiB when enabled, maximum 32 KiB. Encryption here is refused. |
+| `text_paths` · `title,summary` | None | For `:`, phrases, word patterns and relevance-ranked searches (`BM25 OF`, which scores matches by word frequency and rarity), split strings into searchable words. Also indexes strings inside string arrays and arrays of objects. A path ending in `.*`, such as `attributes.*`, indexes every direct member of that object in one field. Paths in `text_paths` can also be sorted and compared as whole values. Adds analysis, memory and disk use. |
+| `sources.<path>` · `sources.all`: `title,body,tags,attributes.*` | None | Collect values from several paths into one analyzed field listed in `text_paths`, using that path’s analyzer. Indexes strings, numbers as written, booleans, dates, UUIDs, object ids and one-level arrays of them. Duplicates the words in the index and counts them again toward document limits. |
+| `index_analyzer` · `english` | `standard` | Default analyzer that splits text into words on write for all `text_paths`. `english` also removes common stop words (which also strips leading or trailing stop words from phrases) and reduces words to stems (shared roots such as *trail* for *trails*). Add a dot and a path (`index_analyzer.tags`) to set one path’s analyzer. Requires `text_paths`. |
+| `query_analyzer` · `english` | The index analyzer | Default analyzer for read-time input; override per path with `query_analyzer.<path>`. When a path sets its own `index_analyzer.<path>`, that analyzer is also used at query time unless you also set `query_analyzer.<path>`. Different rules can lose matches. |
+| `typing_paths` · `title` | None | For prefix ranking (`bm25_options` `'prefix': 'true'`), keep lowercase unstemmed words on a subset of `text_paths`. Adds a second field per path unless its index analyzer is already `standard`. |
+| `phrase_paths` · `title` | All `text_paths` except collecting paths | Keep word positions so phrase searches and `count(*)` on phrases need not read documents. When set, only the named paths keep positions; use `''` for none. Leave out long texts that never need phrase search, as positions add write CPU and disk use. |
+| `pattern_paths` · `title` | None | For leading wildcards in `LIKE` and `REGEX`, index overlapping character triples on each write. Skip for literal prefixes, word searches and fuzzy matching. |
+| `vector_column` · `embedding` | The only regular float vector | Choose which vector column `expr` searches when a table has several. CQL `ANN OF` names the column directly. Both need a separate vector SAI. |
+| `compression` · see below | Off | Compress eligible index keys on disk at a CPU cost using table compression options as JSON. Default chunks are 4 KiB when enabled; encryption is refused. |
 
 Give a single path its own analyzer when codes or tags must not be stemmed or split at a dash beside ordinary text. In [analyzers.cql](examples/analyzers.cql), `title` uses `english` while `tags` uses `whitespace`.
 
@@ -90,8 +94,7 @@ Searching `tags` for `trail-10` keeps the dash intact and skips item 2’s `trai
 <!-- example pathanalyzer -->
 
 ```cql
-SELECT id FROM guide.items
-WHERE expr(by_item, '{"filter":{"tags":{"$match":"trail-10"}}}');
+SELECT id FROM guide.items WHERE doc.tags : 'trail-10';
 ```
 
 ```text
@@ -101,17 +104,32 @@ id
 
 <!-- end -->
 
-When products or documents carry different member names inside an object, put a trailing wildcard such as `attributes.*` in `text_paths` instead of listing each member. It covers every direct string and string-array member of that object in one analyzed field, keeping within the 64-field limit. You can also list `attributes.*` in `typing_paths`, `phrase_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*`, but not in `pattern_paths`. A member listed by itself beside `attributes.*` gets its own field and analyzer instead of sharing the wildcard field. See [searching object members](05-text.md#search-object-members).
+See [searching object members](05-text.md#search-object-members) for `attributes.*` and [collecting several paths](05-text.md#collect-several-paths) for `sources.<path>`.
 
-To search several fields together as one text, list a collecting path in `text_paths` and name its sources with `sources.<path>`, such as `'text_paths': 'title,all'` and `'sources.all': 'title,body,tags,attributes.*'`. The source paths do not need to appear in `text_paths` themselves, and a collecting path with one source gives that text a second analyzer. Collecting paths duplicate their sources’ words in the index and cannot end in `.*`, be sources themselves or appear in `typing_paths`. See [collecting several paths](05-text.md#collect-several-paths).
+## Which index is used
 
-Cassandra counts JSON indexes and storage-attached indexes together, both per table (`sai_indexes_per_table`) and across all keyspaces (`sai_indexes_total`). Each has a `_warn_threshold` and a `_fail_threshold`. The `books` table counts twice, once for `by_book` and once for `by_embedding`. Allow for a third index during a replacement.
+CQL picks the JSON index on the column automatically. When a column has several JSON indexes, value filters pick an active index and prefer one whose `pattern_paths` covers a pattern. A word search fails with the index names if more than one index analyzes the queried paths; pick one with `WITH included_indexes` (or skip one with `excluded_indexes`):
 
-There is no `ALTER INDEX`. To keep searches running, build a second index on the same column with a different name and options. [Wait for the build](09-reference.md#permissions-and-index-builds) on every node, switch the index name in application queries, then drop the old index. Both consume space and receive writes until then. `IF NOT EXISTS` leaves existing options unchanged.
+<!-- example includedidx -->
+
+```cql
+SELECT id FROM guide.books WHERE doc.title : 'river'
+ORDER BY doc.price WITH included_indexes = {by_book};
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+There is no `ALTER INDEX`. Build a second index on the same column with new options, [wait for the build](12-reference.md#for-operators) on every node, verify with `included_indexes`, and drop the old index. `IF NOT EXISTS` leaves existing options unchanged.
 
 ## One partition per tenant
 
-Tables with clustering columns need no node setting. Each row stores its own JSON document in the indexed column. Use [tenant.cql](examples/tenant.cql) to group a tenant’s books in one partition, with each clustering key identifying a book. For large tenants, add a bucket to the partition key to bound partition size.
+Each row in a table with clustering columns stores its own JSON document. Use [tenant.cql](examples/tenant.cql) to group a tenant’s books in one partition, with each clustering key identifying a book. For large tenants, add a bucket to the partition key.
 
 <!-- example tenant.cql -->
 
@@ -130,13 +148,13 @@ WITH OPTIONS = {
 
 <!-- end -->
 
-A query on a table with clustering columns can search the whole table, a range of tokens (`token(...)`), or partitions named with `=` or `IN` on every partition key component. Name the partition whenever you know it, because Cassandra then asks only the replicas of these partitions. Take the authorized tenant from the application session and keep that restriction separate from the user’s search text.
+A query on a clustered table can search the whole table, a token range (`token(...)`), or partitions named with `=` or `IN` on every partition key column. Name the partition whenever you know it, and keep the authorized tenant separate from user search text.
 
 <!-- example tenant -->
 
 ```cql
 SELECT id FROM guide.shelf WHERE tenant = 'north'
-AND expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;
+ORDER BY doc.published DESC LIMIT 3;
 ```
 
 ```text
@@ -153,8 +171,8 @@ Across named partitions, one sort and one limit apply to the merged rows.
 <!-- example bothwalk -->
 
 ```cql
-SELECT tenant,id FROM guide.shelf WHERE tenant IN ('north','south')
-AND expr(by_shelf, '{"filter":{"tags":"walk"},"sort":{"price":1}}') LIMIT 3;
+SELECT tenant, id FROM guide.shelf WHERE tenant IN ('north', 'south')
+AND doc.tags = 'walk' ORDER BY doc.price LIMIT 3;
 ```
 
 ```text
@@ -171,8 +189,8 @@ Omit the partition key to search across every partition in the table.
 <!-- example allshelves -->
 
 ```cql
-SELECT tenant,id FROM guide.shelf
-WHERE expr(by_shelf, '{"sort":{"published":-1}}') LIMIT 3;
+SELECT tenant, id FROM guide.shelf
+ORDER BY doc.published DESC LIMIT 3;
 ```
 
 ```text
@@ -184,7 +202,7 @@ south | 34
 
 <!-- end -->
 
-Leave out restrictions on clustering columns, `_id`, `DISTINCT`, `GROUP BY` and `PER PARTITION LIMIT`.
+Restrictions on clustering columns, `DISTINCT`, `GROUP BY` and `PER PARTITION LIMIT` are refused.
 
 ## Cluster requirements
 

@@ -22,8 +22,13 @@ APPS = {
 }
 PAGES = CHAPTERS + list(APPS)
 NAV = ['Quickstart', 'Index options', 'Filters', 'Sorting and paging', 'Text search',
-       'Vector search', 'Recipes', 'Drivers', 'Reference']
+       'Vector search', 'Recipes', 'Dynamic expr', 'OpenSearch', 'Data API',
+       'Drivers', 'Reference']
 NAV.extend(label for _, label in APPS.values())
+REDIRECTS = {
+    '08-drivers.html': '11-drivers.html',
+    '09-reference.html': '12-reference.html',
+}
 
 
 def url(page):
@@ -60,12 +65,14 @@ def screenshot(page, match):
 def code_block(match):
     language, code = match.groups()
     if language == 'cql':
-        code = re.sub(r'\b(SELECT|WHERE|CREATE|FROM|CUSTOM|INDEX|ON|AND|PRIMARY KEY|WITH OPTIONS|'
-                      r'IF NOT EXISTS|USING|LIMIT|KEYSPACE|TABLE|INSERT INTO|VALUES|UPDATE|SET|DELETE)\b',
+        code = re.sub(r'\b(SELECT|WHERE|CREATE|FROM|CUSTOM|INDEX|ON|AND|OR|NOT|IN|BETWEEN|'
+                      r'IS NOT NULL|IS NULL|IS NOT MISSING|IS MISSING|NOT CONTAINS|CONTAINS|'
+                      r'NOT LIKE|LIKE|ESCAPE|TOKEN_LIKE|TOKEN_REGEX|TOKEN_RLIKE|TOKEN_FUZZY|'
+                      r'REGEX|RLIKE|FUZZY|ORDER BY|ASC|DESC|NULLS FIRST|NULLS LAST|BM25 OF|ANN OF|'
+                      r'PRIMARY KEY|WITH OPTIONS|WITH|IF NOT EXISTS|USING|LIMIT|OFFSET|KEYSPACE|'
+                      r'TABLE|INSERT INTO|VALUES|UPDATE|SET|DELETE)\b',
                       r'<b>\1</b>', code)
     title = 'Result' if language == 'text' else language
-    if 'expression = {' in code:
-        title = 'Notation'
     return (f'<div class="snippet {language}"><div class="bar"><span>{title}</span>'
             f'<button class="copy" aria-label="Copy {title}">Copy</button></div>'
             f'<pre><code>{code}</code></pre></div>')
@@ -126,6 +133,16 @@ JSON search</a><span class="product">Cassandra 5.0</span>
 <div id="message" role="status"></div></body></html>"""
 
 
+def redirect_html(target):
+    return f"""<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="refresh" content="0; url={target}">
+<link rel="canonical" href="{target}">
+<title>Moved · Cassandra JSON search</title>
+<script>location.replace({target!r} + location.hash);</script></head>
+<body><p>This page has moved to <a href="{target}">{target}</a>.</p></body></html>"""
+
+
 def build():
     sync()
     SITE.mkdir(exist_ok=True)
@@ -143,7 +160,9 @@ def build():
         shutil.copy(ROOT / asset, SITE)
     for index, page in enumerate(PAGES):
         (SITE / url(page)).write_text(page_html(page, index))
-    print(f'Built {len(PAGES)} pages in site/')
+    for old, target in REDIRECTS.items():
+        (SITE / old).write_text(redirect_html(target))
+    print(f'Built {len(PAGES)} pages and {len(REDIRECTS)} redirects in site/')
 
 
 if __name__ == '__main__':

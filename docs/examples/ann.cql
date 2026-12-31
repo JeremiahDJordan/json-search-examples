@@ -1,4 +1,4 @@
-SELECT id FROM guide.books WHERE expr(by_book, ?)
+SELECT id FROM guide.books WHERE doc.tags = (text) ?
 ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?};
 
 SELECT id FROM guide.books WHERE expr(by_book, :expression)

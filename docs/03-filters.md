@@ -1,12 +1,18 @@
 # Filter documents
 
-All conditions in a filter object must match (logical AND). Here `_id` restricts the examples to the [first three books](01-start.md#five-minute-start). It means the CQL partition key even if a document contains that name.
+Combine document conditions with `AND`, `OR` and `NOT`. `AND` binds tighter than `OR`, so wrap `OR` in parentheses beside `AND` (`id IN (1, 2, 3) AND (doc.price = 12 OR doc.price = 24)`). Combine document conditions with partition key conditions using `AND`; `OR` and `NOT` cannot mix a document path with a table column or key.
+
+Conditions on ordinary table columns cannot be combined with a document path (even with `ALLOW FILTERING`; partition keys are allowed). Copy values you filter alongside document searches into the document as well.
+
+In prepared statements, write a CQL type cast before each `?` bind marker on a document path, such as `doc.price <= (double) ?` or `doc.tags = (text) ?`, because a JSON path has no fixed column type. See [Use a driver](11-drivers.md) for all casts and bare-`?` operators.
+
+Here `id IN (1, 2, 3)` restricts the examples to the [first three books](01-start.md#five-minute-start).
 
 <!-- example viaid -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"price":{"$lt":18}}}');
+WHERE id IN (1, 2, 3) AND doc.price < 18;
 ```
 
 ```text
@@ -18,49 +24,53 @@ id
 
 ## Try each operator
 
-Keep the `_id` condition above and replace the price test with the members of each object below. IDs are listed in numerical order for comparison.
+Keep `WHERE id IN (1, 2, 3) AND` above and replace `doc.price < 18` with each condition below. IDs are listed in numerical order for comparison.
 
 <!-- example filters -->
 
-| Test | Condition in filter | IDs |
+| Test | Condition in WHERE | IDs |
 |---|---|---|
-| Equal | `{"price":{"$eq":12.0}}` | 1 |
-| Different or absent | `{"sale":{"$ne":15}}` | 1, 3 |
-| Greater | `{"price":{"$gt":18}}` | 3 |
-| At least | `{"price":{"$gte":18}}` | 2, 3 |
-| Less | `{"price":{"$lt":18}}` | 1 |
-| At most | `{"price":{"$lte":18}}` | 1, 2 |
-| Any listed | `{"tags":{"$in":["river","night"]}}` | 1, 2, 3 |
-| None listed | `{"tags":{"$nin":["river"]}}` | 2 |
-| Every listed | `{"tags":{"$all":["walk","river"]}}` | 1 |
-| Present | `{"sale":{"$exists":true}}` | 1, 2 |
-| Missing | `{"sale":{"$exists":false}}` | 3 |
-| Array length | `{"tags":{"$size":2}}` | 1, 2, 3 |
-| Pattern | `{"title":{"$like":"River %"}}` | 1, 3 |
-| Whole string with a typo | `{"title":{"$fuzzy":"River Birdsx"}}` | 3 |
-| Analyzed words | `{"title":{"$match":"river trails"}}` | 1 |
-| Both | `{"$and":[{"tags":"walk"},{"tags":"night"}]}` | 2 |
-| Either | `{"$or":[{"price":12},{"price":24}]}` | 1, 3 |
-| Negate equality | `{"$not":{"sale":15}}` | 1, 3 |
-| Negate a range | `{"$not":{"sale":{"$gt":10}}}` | 1, 3 |
-| Explicit null | `{"sale":null}` | 1 |
-| Numeric string | `{"price":"12"}` | none |
-| Whole array | `{"tags":["walk","river"]}` | 1 |
-| First element | `{"tags.0":"walk"}` | 1, 2 |
-| Range on an array | `{"tags":{"$gt":"a"}}` | none |
-| One scalar | `{"price":{"$all":[12]}}` | 1 |
+| Equal | `doc.price = 12.0` | 1 |
+| Not equal (value required) | `doc.sale != 15` | none |
+| Greater | `doc.price > 18` | 3 |
+| At least | `doc.price >= 18` | 2, 3 |
+| Less | `doc.price < 18` | 1 |
+| At most | `doc.price <= 18` | 1, 2 |
+| Between | `doc.price BETWEEN 12 AND 18` | 1, 2 |
+| Any listed | `doc.tags IN ('river', 'night')` | 1, 2, 3 |
+| None listed (value required) | `doc.tags NOT IN ('river')` | 2 |
+| Null or missing | `doc.sale IS NULL` | 1, 3 |
+| Explicit null | `doc.sale = null` | 1 |
+| Missing | `doc.sale IS MISSING` | 3 |
+| Present (including null) | `doc.sale IS NOT MISSING` | 1, 2 |
+| Array element | `doc.tags CONTAINS 'river'` | 1, 3 |
+| Array length | `collection_count(doc.tags) = 2` | 1, 2, 3 |
+| Pattern | `doc.title LIKE 'River %'` | 1, 3 |
+| Whole string with a typo | `doc.title FUZZY 'River Birdsx' ~1` | 3 |
+| Analyzed words | `doc.title : 'river trails'` | 1 |
+| Both | `doc.tags = 'walk' AND doc.tags = 'night'` | 2 |
+| Either | `(doc.price = 12 OR doc.price = 24)` | 1, 3 |
+| Negate equality | `NOT (doc.sale = 15)` | 1, 3 |
+| Negate a range | `NOT (doc.sale > 10)` | 1, 3 |
+| Numeric string | `doc.price = '12'` | none |
+| Whole array | `doc.tags = ['walk', 'river']` | 1 |
+| First element | `doc.tags[0] = 'walk'` | 1, 2 |
+| Range on an array | `doc.tags > 'a'` | none |
 
 <!-- end -->
 
 ## Missing, null and negation
 
-Book 1 has a null sale price, book 2 has 15 and book 3 omits it. Null counts as present. To require a non-null sale price, test both existence and inequality.
+Book 1 has a null sale price, book 2 has 15 and book 3 omits `sale`. Separate operators tell missing paths apart from explicit `null`:
+
+- `IS NULL` matches both explicit `null` and missing paths (`1, 3`). `IS NOT NULL` matches any other value (`2`).
+- `= null` matches only an explicit `null` (`1`).
+- `IS MISSING` matches only an absent path (`3`). `IS NOT MISSING` matches any present path, including `null` (`1, 2`).
 
 <!-- example filteronly -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"sale":{"$exists":true,"$ne":null}}}');
+SELECT id FROM guide.books WHERE doc.sale IS NOT NULL;
 ```
 
 ```text
@@ -70,13 +80,16 @@ id
 
 <!-- end -->
 
-Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both return every document that the inner filter does not match, including documents that omit the path, hold `null` or another type, or lack text at a `$match` or `$phrase` path. In particular, `$ne` and `$nin` include absent fields, and negating a range such as `$gt` includes documents without a value of that type. To keep only documents that have a value at the path, use the opposite range (such as `$lte`) instead of `$not`. Within the first three books, negating `$gt: 10` on `sale` drops book 2 (`15`) and returns book 1 (`null`) and book 3 (absent).
+The operators `!=` and `NOT IN` require a non-null value at the path, so `doc.sale != 15` skips book 1 (`null`) and book 3 (missing).
+
+`NOT` always requires parentheses around its condition (`WHERE NOT doc.price = 25` is a syntax error). `NOT (...)` returns every document that the inner condition does not match, including missing paths, `null`, other types and rows without text at a word path. That holds for ranges too. To keep only documents with a value at the path, write the opposite range (`doc.sale <= 10`) instead of `NOT`.
 
 <!-- example nofield -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"sale":{"$gt":10}}},"sort":{"price":1}}');
+WHERE id IN (1, 2, 3) AND NOT (doc.sale > 10)
+ORDER BY doc.price;
 ```
 
 ```text
@@ -87,13 +100,14 @@ id
 
 <!-- end -->
 
-On the [items table](02-index.md#choose-options), `$nor` around two `$match` conditions returns item 2 and item 4, even though item 4 has no `tags` field.
+On the [items table](02-index.md#choose-options), `NOT (... OR ...)` around two word conditions returns item 2 and item 4, even though item 4 has no `tags` field.
 
 <!-- example norwords -->
 
 ```cql
 SELECT id FROM guide.items
-WHERE expr(by_item, '{"filter":{"$nor":[{"title":{"$match":"shoe"}},{"tags":{"$match":"gore-tex"}}]},"sort":{"title":1}}');
+WHERE NOT (doc.title : 'shoe' OR doc.tags : 'gore-tex')
+ORDER BY doc.title;
 ```
 
 ```text
@@ -104,19 +118,20 @@ id
 
 <!-- end -->
 
-Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected. For `$like` and `$regexp` on strings or string array elements, see [pattern matching](05-text.md#match-a-pattern).
-
 ## Arrays and objects
 
-Scalar equality also checks direct array elements. Bare ranges (`$gt`, `$gte`, `$lt`, `$lte`) do not look at array elements. To find arrays with an element in a range, wrap one or two bounds in `$elemMatch`. One element must meet both bounds. Inside `$elemMatch`, use a range (`$gt`, `$gte`, `$lt`, `$lte`) or a single `$eq` or `$in` (which matches only arrays, not bare scalars). Negating `$elemMatch` with `$not` or `$nor` finds all other documents, including those without an array at the path.
+- `=` matches a plain value or a direct array element.
+- `CONTAINS` matches only an array holding that element, never a bare scalar. `NOT CONTAINS` also matches documents without an array.
+- Bare ranges (`<`, `<=`, `>`, `>=`, `BETWEEN`) do not look inside arrays.
+- To compare an array element with one bound, write `CONTAINS <`, `<=`, `>` or `>=`, such as `doc.sizes CONTAINS < 38`.
 
-On the [items table](02-index.md#choose-options), item 1 has sizes `[39, 42]` and item 2 has `[36, 44]`. Only item 1 has a single element from 38 up to 41.
+Two `CONTAINS` bounds joined with `AND` check elements independently, so `[36, 44]` matches `CONTAINS >= 38 AND CONTAINS < 41`. To require **one** element to meet both bounds, use `expr` with OpenSearch `range`. On [guide.items](02-index.md#choose-options), item 1 has `[39, 42]` and item 2 has `[36, 44]`.
 
 <!-- example elemmatch -->
 
 ```cql
 SELECT id FROM guide.items
-WHERE expr(by_item, '{"filter":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}}');
+WHERE expr(by_item, '{"query":{"range":{"sizes":{"gte":38,"lt":41}}}}');
 ```
 
 ```text
@@ -126,14 +141,14 @@ id
 
 <!-- end -->
 
-Array and object equality compare the whole value, including array order and **object member order**.
+Use `collection_count(doc.tags)` with `=`, `!=`, `<`, `<=`, `>` or `>=` to filter by array length. Whole-array and whole-object equality compare the entire value, including array order and **object member order**.
 
-`{"notes":null}` and `{"notes":{"$in":[null]}}` match an explicit null or a direct null element, as in book 4’s `[null,"ink"]`. Both `$ne: null` and `$nin: [null]` match all other rows, including those without `notes`.
+`= null` matches only an explicit `null`, not an array containing `null`. Use `CONTAINS null` to find an array with a null element, as in book 4’s `[null, "ink"]`.
 
 <!-- example exactnull -->
 
 ```cql
-SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"notes":null}}');
+SELECT id FROM guide.books WHERE doc.notes CONTAINS null;
 ```
 
 ```text
@@ -143,9 +158,7 @@ id
 
 <!-- end -->
 
-`$all` requires every distinct listed value in the array. It also matches a scalar equal to the only distinct literal. An empty list is invalid here. Empty `$in` matches nothing and empty `$nin` matches everything. `$size` tests only array length.
-
-## Names, paths and types
+## Paths, names and types
 
 <!-- example example4 -->
 
@@ -160,15 +173,17 @@ doc
 
 <!-- end -->
 
-Use dots between members and zero-based array positions. `tags.0` selects the first tag. `tags.00` is missing on an array without an error. On an object, it looks up the literal name `00`. Paths never fan out over array elements.
-
-Escape a literal dot with `&.` and an ampersand with `&&`. A dollar sign within a name is ordinary. A leading dollar sign is reserved and has no general escape.
+- **Case and keywords:** names after the column keep their capital letters (`doc.inStock`). CQL keywords work unquoted (`doc.order`).
+- **Special names:** quote or bracket names with dots, spaces, hyphens or special characters, or names starting with an underscore or a digit, as in `doc."a.b"`, `doc['a&b']`, `doc."_code"` or `doc."1st"`.
+- **Array positions:** write zero-based brackets (`doc.tags[0]`). Leading zeros (`doc.tags[00]`) and negative positions are refused. `doc.tags."00"` looks up the object member `00`; `doc.tags[0]` and `doc.tags['0']` share the same path.
+- **Arrays of objects:** dotted paths do not fan out over array elements, so `doc.variants.color` looks only for an object named `variants`.
+- **Reserved names:** `doc._id` and names starting with `$` are refused.
 
 <!-- example dot -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"a&.b":7,"a&&b":8,"cost$":3,"edition.year":2025}}');
+WHERE doc."a.b" = 7 AND doc."a&b" = 8 AND doc."cost$" = 3 AND doc.edition.year = 2025;
 ```
 
 ```text
@@ -178,30 +193,24 @@ id
 
 <!-- end -->
 
-Book 4 stores year before pages. Reversing them in a whole-object comparison makes it fail.
+Book 4 stores `year` before `pages`, so `doc.edition = {'pages': 96, 'year': 2025}` returns `No rows`.
 
-<!-- example nested -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"edition":{"pages":96,"year":2025}}}');
-```
-
-```text
-No rows
-```
-
-<!-- end -->
-
-- Numbers compare by value. 12 equals 12.0. Signed 64-bit integers stay exact, other numbers round to double precision. Store money in integer cents.
-- Strings, including `"12"`, compare by UTF-8 bytes with case preserved.
-- False precedes true. Ranges find only values of the bound’s type. Null, arrays and objects cannot be bounds.
+- **Numbers** compare by value, so `12` equals `12.0` and `0.0` equals `-0.0`. Signed 64-bit integers stay exact; other numbers round to double precision, so store money in integer cents.
+- **Strings** compare by UTF-8 bytes with case preserved. `'12'` does not equal `12`.
+- **Booleans** order `false` before `true`.
+- **Ranges** match only values of the bound’s type. Null, arrays and objects cannot be bounds.
 
 ## Dates, UUIDs and object ids
 
-Single-member extended values `$date` (integer epoch milliseconds), `$uuid` (hyphenated 36-character UUID) and `$objectId` (24 hex digits) are types of their own. A plain string with the same text is not equal to any of them, and `$like`, `$regexp` and `$fuzzy` match only strings. Hexadecimal letters in `$uuid` and `$objectId` are case-insensitive.
+Extended JSON values are distinct types from plain strings (`LIKE`, `REGEX` and `FUZZY` match only strings):
 
-Many JSON clients serialize UUIDs as plain strings. A UUID written as a plain string stays a string, so search for it with a string literal rather than `{"$uuid": "..."}`. In [types.cql](examples/types.cql), row 1 stores a `$uuid` and row 2 stores the same text as a string.
+- **Date:** whole Unix milliseconds since 1970, as in `{"$date": 1746057600000}` (ISO text strings and `{"$numberLong": ...}` are refused).
+- **UUID:** `{"$uuid": "550e8400-e29b-41d4-a716-446655440000"}`.
+- **Object id:** 24 hex characters, as in `{"$objectId": "507f1f77bcf86cd799439011"}`.
+
+In CQL, filter dates with a `(timestamp)` cast such as `(timestamp) '2025-05-01T00:00:00Z'` or `(timestamp) 1746057600000`, and write UUIDs unquoted. Object ids have no CQL literal; filter them with [`expr`](09-opensearch.md).
+
+A UUID written as a plain string stays a string, so search for it with quotes. In [types.cql](examples/types.cql), row 1 stores a `$uuid`, a `$date` (May 1, 2025) and an `$objectId`; row 2 stores the UUID as a plain string and an earlier `$date`.
 
 <!-- example types.cql -->
 
@@ -214,21 +223,37 @@ CREATE CUSTOM INDEX IF NOT EXISTS by_ref ON guide.refs (doc)
 USING 'org.apache.cassandra.index.sai.json.JsonIndex';
 
 INSERT INTO guide.refs (id,doc) VALUES
-(1,'{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}}');
+(1,'{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"},"published":{"$date":1746057600000},"oid":{"$objectId":"507f1f77bcf86cd799439011"}}');
 
 INSERT INTO guide.refs (id,doc) VALUES
-(2,'{"ref":"550e8400-e29b-41d4-a716-446655440000"}');
+(2,'{"ref":"550e8400-e29b-41d4-a716-446655440000","published":{"$date":1735689600000}}');
 ```
 
 <!-- end -->
 
-Searching with `$uuid` finds only row 1, and searching with a string finds only row 2.
+Filter dates with a `(timestamp)` cast:
+
+<!-- example daterange -->
+
+```cql
+SELECT id FROM guide.refs
+WHERE doc.published >= (timestamp) '2025-05-01T00:00:00Z';
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+An unquoted UUID finds only row 1, and a quoted string finds only row 2.
 
 <!-- example uuidtyped -->
 
 ```cql
 SELECT id FROM guide.refs
-WHERE expr(by_ref, '{"filter":{"ref":{"$uuid":"550e8400-e29b-41d4-a716-446655440000"}}}');
+WHERE doc.ref = 550e8400-e29b-41d4-a716-446655440000;
 ```
 
 ```text
@@ -242,7 +267,7 @@ id
 
 ```cql
 SELECT id FROM guide.refs
-WHERE expr(by_ref, '{"filter":{"ref":"550e8400-e29b-41d4-a716-446655440000"}}');
+WHERE doc.ref = '550e8400-e29b-41d4-a716-446655440000';
 ```
 
 ```text
@@ -252,10 +277,4 @@ id
 
 <!-- end -->
 
-In ascending sort order, values run from missing through null, numbers, strings, objects, arrays, UUIDs, object ids, booleans and dates. UUIDs sort like the CQL type `uuid`, by version first and version-1 UUIDs, such as `timeuuid`, by their times. Object ids sort by their bytes, which is the order of their lowercase text. Dates sort by epoch milliseconds after booleans.
-
-A range (`$gt`, `$gte`, `$lt`, `$lte`), whether bare or inside `$elemMatch`, finds only values of the bound’s type. Inside `$elemMatch`, two bounds of different types are refused with `The bounds have different types`. Outside `$elemMatch`, two bounds on one path act as separate conditions, so bounds of different types match no rows.
-
-For `_id` on a table whose single-column partition key is `uuid` or `timeuuid`, Cassandra still accepts either a plain string or `{"$uuid": "..."}`.
-
-See [special fields and limits](09-reference.md) and [word and pattern searches](05-text.md#match-a-pattern).
+See [sorting](04-sorting.md), [word and pattern searches](05-text.md), [finding places](07-recipes.md#find-places) and [limits](12-reference.md).

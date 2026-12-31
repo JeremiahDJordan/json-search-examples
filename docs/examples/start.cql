@@ -30,4 +30,4 @@ INSERT INTO guide.books (id,doc,embedding) VALUES
 (3,'{"title":"River Birds","summary":"Watch nesting birds","price":24,"tags":["birds","river"]}',[0.3,0,1]);
 
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"tags":"river","price":{"$lt":20}}}');
+WHERE doc.tags = 'river' AND doc.price < 20;

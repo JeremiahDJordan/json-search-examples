@@ -1,12 +1,12 @@
 # Search for words
 
-`index_analyzer` and `query_analyzer` apply to all [text paths](02-index.md#choose-options) by default, and individual paths can set their own with a dot and the path name, such as `index_analyzer.tags`. The default `standard` splits and lowercases text. The catalog uses `english`, which removes common words and reduces related forms to a stem. Here *TRAIL* finds both titles containing *Trails*. Every path in `text_paths` can also be sorted and compared as a whole value. See [analyzer choices](09-reference.md#analyzers).
+An analyzer splits text into searchable words. `index_analyzer` and `query_analyzer` apply to all [text paths](02-index.md#choose-options) by default, and individual paths can set their own (`index_analyzer.tags`). The default `standard` splits and lowercases text. The catalog uses `english`, which drops common stop words and stems words to a shared root so *TRAIL* finds *Trails*. Every path in `text_paths` can also be sorted and compared as a whole value. See [analyzers](12-reference.md#analyzers).
 
 <!-- example stem -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":"TRAIL"}},"sort":{"price":1}}');
+WHERE doc.title : 'TRAIL' ORDER BY doc.price;
 ```
 
 ```text
@@ -17,17 +17,17 @@ id
 
 <!-- end -->
 
-Check write warnings for `over the max term size`. If a word from `text_paths` exceeds 1,024 UTF-8 bytes after analysis, Cassandra stores the document and indexes the other words. The long word is missing from word searches. This can happen with the `keyword` analyzer, which treats a whole string as one word.
+Check write warnings for `over the max term size`. Words longer than 1,024 UTF-8 bytes after analysis are skipped on write and rejected in queries.
 
-## Filter or rank
+## Filter by words
 
-Use `$match` to require words while keeping another order, such as price. By default **all** analyzed words must occur. A comma-separated list lets words occur in different fields. Book 1 has *river* in its title and *walk* in its summary.
+Use `:` to require words while keeping another order, such as price. By default **all** analyzed words must appear, in any order (`doc.title : 'trails river'` finds book 1). A parenthesized list of paths lets words appear in different fields, with each path using its own analyzer. A word dropped by one analyzer, such as a stop word, is not required unless every word is dropped. Wrap `:` in `NOT (...)` to exclude matching documents, including rows that omit the path. Word searches also look inside arrays of objects.
 
 <!-- example match -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title,summary":{"$match":"river walk"}}}');
+WHERE (doc.title, doc.summary) : 'river walk';
 ```
 
 ```text
@@ -37,13 +37,13 @@ id
 
 <!-- end -->
 
-Word order and adjacency are not required in `$match`. Reversing the words still finds *River Trails*.
+On [guide.items](02-index.md#choose-options), `title` uses `english` and `tags` uses `whitespace`. Searching both for `the run trail-10` drops `the`, stems `run` to match *Running Shoes* and keeps `trail-10` intact.
 
-<!-- example phrase -->
+<!-- example mixedanalyzers -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":"trails river"}}}');
+SELECT id FROM guide.items
+WHERE (doc.title, doc.tags) : 'the run trail-10';
 ```
 
 ```text
@@ -53,47 +53,18 @@ id
 
 <!-- end -->
 
-Wrap `$match` in `$not` or `$nor` to exclude documents with those words. Negated word filters also return documents that omit the path or have no string there. See [negation](03-filters.md#missing-null-and-negation).
-
-<!-- example negative -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"title":{"$match":"river"}}}}');
-```
-
-```text
-id
-2
-```
-
-<!-- end -->
+For any word in a filter, combine `:` conditions with `OR`. For dynamic “any word” or “n of m words” filters, use [`expr`](09-opensearch.md).
 
 ## Match a phrase
 
-Use `$phrase` in a filter to require analyzed words in order on one path or on a comma-separated list of analyzed paths. With several paths, the full phrase must appear in one of them. A phrase never crosses from one string element of an array into the next. Like `$match`, `$phrase` must be the only operator in its object and works under `$not` and `$nor` (which also match documents without text at the path).
+Put double quotes inside the string after `:` to require analyzed words in order on one path (`doc.title : '"river trails"'` finds book 1) or across `(a, b) :`, where the full phrase must appear in one listed path.
 
-<!-- example exactphrase -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$phrase":"river trails"}}}');
-```
-
-```text
-id
-1
-```
-
-<!-- end -->
-
-Pass an object with `query` and `slop` (from 0 to 100, default 0) to allow words to move. A `slop` of 1 lets one other word stand between two phrase words, and swapping two adjacent words needs a `slop` of 2. A stop word that the analyzer leaves out between two words stands for any single word at that gap. Book 13’s summary is *Choose a safe winter route*, which has one word between *safe* and *route*.
+Append `~N` (`0` to `100`) to set **slop**, the number of word positions terms may move. A slop of `1` allows one extra word between two phrase words, and `2` swaps adjacent words. Phrases never cross array elements. Book 13’s summary is *Choose a safe winter route*.
 
 <!-- example phraseslop -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"summary":{"$phrase":{"query":"safe route","slop":1}}}}');
+SELECT id FROM guide.books WHERE doc.summary : '"safe route"~1';
 ```
 
 ```text
@@ -103,86 +74,43 @@ id
 
 <!-- end -->
 
-The index keeps the places of the words and compares them, also under `$not` and `$nor`, so no document is read for a phrase. By default all `text_paths` (including wildcard paths such as `attributes.*`) keep word positions, except collecting paths (`sources.<path>`), whose words would otherwise be stored twice.
+Under an analyzer that drops stop words (such as `english`), a stop word **between** two words leaves a one-position gap, while a leading or trailing stop word disappears completely. That means `'"in ten minutes"'` also matches *Ten Minutes in Paris*. If exact phrases must keep stop words, index that path with `standard`, either as its own analyzer or through a collecting path listed in `phrase_paths`.
 
-Use `phrase_paths` to name which `text_paths` keep word positions, or `''` for none. When `phrase_paths` is set, only the named paths keep them, so name a collecting path together with any others if you want positions on it too. Leave out long texts where nobody searches for phrases; see [index options](02-index.md#choose-options).
+By default, every path in `text_paths` except collecting paths stores word positions. When a path stores positions, phrases are resolved from the index, also inside `NOT`.
 
-At a path without word positions, `$phrase` still works. The index finds every document containing all words of the phrase and Cassandra reads those documents, so a phrase of frequent words can be too expensive without another condition, and under `$not` or `$nor` Cassandra reads every document that the other conditions let through. A phrase whose words, together with its `slop`, are 256 places apart or more is checked in the documents as well.
+Set `phrase_paths` to choose the exact paths that keep positions, or `''` for none; see [posts.cql](examples/posts.cql), where only `title` keeps positions. Without stored positions, or when the distance from the first to the last word of the phrase plus slop is 256 or more, Cassandra reads candidate documents. Inside `NOT`, it reads every document that the other conditions let through. CQL `BM25 OF` reads text as words and has no phrase ranking; to rank by a phrase, use OpenSearch `match_phrase` or `multi_match` of type `phrase` in [`expr`](09-opensearch.md).
 
-In [posts.cql](examples/posts.cql), `phrase_paths` keeps word positions only on `title` and leaves them off `body`.
+## Rank results
 
-<!-- example posts.cql -->
+Use `ORDER BY ... BM25 OF` with a `LIMIT` up to 1,000 to rank hits by **BM25**, a relevance score that favors rarer words and shorter fields. Select `score()` to return each row’s score (compare scores only within one query, as exact values shift with reloads and compaction).
 
-```cql
-CREATE TABLE IF NOT EXISTS guide.posts (
-    id int PRIMARY KEY, doc text
-);
-
-CREATE CUSTOM INDEX IF NOT EXISTS by_post ON guide.posts (doc)
-USING 'org.apache.cassandra.index.sai.json.JsonIndex'
-WITH OPTIONS = {
-    'text_paths':'title,body',
-    'phrase_paths':'title',
-    'index_analyzer':'english'
-};
-
-INSERT INTO guide.posts (id,doc) VALUES
-(1,'{"title":"Winter trail report","body":"Packed snow on the ridge"}');
-
-INSERT INTO guide.posts (id,doc) VALUES
-(2,'{"title":"Trail conditions in winter","body":"Muddy near the creek"}');
-
-INSERT INTO guide.posts (id,doc) VALUES
-(3,'{"title":"Summer camp notes","body":"Dry wood near the ridge"}');
-```
-
-<!-- end -->
-
-Searching `title` for `winter trail` checks word positions in the index and returns only post 1 (post 2 has the words in another order). Phrase searches on `body` still work by reading candidate documents.
-
-<!-- example phrasepath -->
-
-```cql
-SELECT id FROM guide.posts
-WHERE expr(by_post, '{"filter":{"title":{"$phrase":"winter trail"}}}');
-```
-
-```text
-id
-1
-```
-
-<!-- end -->
-
-For best matches first, put the words in `sort`. By default **any** word can match. Always give a limit up to 1,000.
+> **Important:** CQL `BM25 OF` requires **all** words by default (`'operator': 'AND'`). Pass `WITH bm25_options = {'operator': 'OR'}` to match **any** word.
 
 <!-- example words -->
 
 ```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"title":"river trails"}}') LIMIT 5;
+SELECT id, score() FROM guide.books
+ORDER BY doc.title BM25 OF 'river trails' LIMIT 5
+WITH bm25_options = {'operator': 'OR'};
 ```
 
 ```text
-id
-1
-2
-3
+id | score
+1 | 1.9861836433410645
+2 | 0.9930918216705322
+3 | 0.9930918216705322
 ```
 
 <!-- end -->
 
-The title containing both words comes first. BM25, the ranking formula, favors rarer words and shorter fields. Each repetition adds less. Cassandra takes each word’s best score across the fields and sums those scores. Rankings can change as the catalog grows.
-
-## Search several fields
-
-Use `$search` with a path string, an array of paths or a map from paths to weights. Weights default to 1. A weight of 3 multiplies that field’s contribution by three. It does not require a title match.
+List multiple paths in parentheses and append `^weight` (default `1`) to boost a field. Omit `bm25_options` to require all words (`ORDER BY (doc.title, doc.summary) BM25 OF 'walk river' LIMIT 5` returns book 1). Ranking over several fields of one JSON document needs no table option; `allow_multi_column_bm25` is only for ranking over several table columns.
 
 <!-- example weighted -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$search":{"path":{"title":3,"summary":1},"query":"walk birds"}}}') LIMIT 5;
+ORDER BY (doc.title^3, doc.summary) BM25 OF 'walk birds' LIMIT 5
+WITH bm25_options = {'operator': 'OR'};
 ```
 
 ```text
@@ -196,31 +124,14 @@ id
 
 <!-- end -->
 
-Set `matchCriteria` to `all` to require every analyzed word. Both `$match` and `$search` also accept `any`. If analysis removes every word, nothing matches.
-
-<!-- example allwords -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"walk river","matchCriteria":"all"}}}') LIMIT 5;
-```
-
-```text
-id
-1
-```
-
-<!-- end -->
-
-To require part of the query instead of all or any words, pass `minimumShouldMatch` in `$match` or `$search` in place of `matchCriteria` (they cannot appear together). Give either a positive integer such as `3` or a share from `"0%"` to `"100%"` such as `"75%"`, rounded down. A document always needs at least one word and never more than the analyzed words in the query. A word typed twice counts twice. A word that the analyzer leaves out, such as a stop word, does not count unless no other word is left. With `"type": "best_fields"`, one path must contain that many words, and `"type": "most_fields"` takes no more than `1`.
-
-On the [items table](02-index.md#choose-options), searching `title` and `tags` for four words (`warm merino trail socks`) with `"matchCriteria": "all"` returns nothing, because no item mentions *warm*. With `"minimumShouldMatch": "75%"`, three of the four words are enough and *Trail Socks* (item 2, tagged `merino`) matches.
+To require part of the query, set `minimum_should_match` to a positive integer or a percentage from `"1%"` to `"100%"` (`0` and `"0%"` are refused). Percentages round down to at least 1 word, and a count above the analyzed word count matches nothing. Repeated words count twice here, while for BM25 over ordinary columns only different words count. On `guide.items`, `"75%"` requires three of four words and matches *Trail Socks*.
 
 <!-- example minwords -->
 
 ```cql
 SELECT id FROM guide.items
-WHERE expr(by_item, '{"sort":{"$search":{"path":["title","tags"],"query":"warm merino trail socks","minimumShouldMatch":"75%"}}}') LIMIT 5;
+ORDER BY (doc.title, doc.tags) BM25 OF 'warm merino trail socks' LIMIT 5
+WITH bm25_options = {'minimum_should_match': '75%'};
 ```
 
 ```text
@@ -230,15 +141,16 @@ id
 
 <!-- end -->
 
-A single `$match` or `$search` can span paths with different analyzers. Cassandra cuts the query text with each path’s analyzer. With `all` words, a document needs each word of the query on at least one of the paths in the form produced by that path’s analyzer. If one path’s analyzer leaves out a word, such as a stop word in `english`, that word is not required for `all` words unless that analyzer leaves out every word of the query.
+## Complete the last word
 
-On the [items table](02-index.md#choose-options), `title` uses `english` and `tags` uses `whitespace`. Searching both for `the run trail-10` drops the stop word `the`, stems `run` to match *Running Shoes* in `title` and keeps `trail-10` whole in `tags`.
+Set `'prefix': 'true'` in `bm25_options` to treat the final word as a prefix. `typing_paths` keeps unstemmed lowercase words for prefixes; when searching several paths, paths in `typing_paths` match the unfinished word against their typing field while other paths match against their normal analyzed words. `'prefix': 'true'` combines with `'fuzziness'` so earlier words allow typing mistakes while the last word matches as a prefix. For prefix matching as a filter without ranking, use OpenSearch `match_bool_prefix` in [`expr`](09-opensearch.md).
 
-<!-- example mixedanalyzers -->
+<!-- example prefix -->
 
 ```cql
-SELECT id FROM guide.items
-WHERE expr(by_item, '{"filter":{"title,tags":{"$match":"the run trail-10"}}}');
+SELECT id FROM guide.books
+ORDER BY doc.title BM25 OF 'river tr' LIMIT 5
+WITH bm25_options = {'prefix': 'true'};
 ```
 
 ```text
@@ -248,71 +160,20 @@ id
 
 <!-- end -->
 
-### How several paths are scored
+## Allow typing mistakes
 
-A ranked `$search` over several paths combines their scores according to `"type"`.
+In `bm25_options`, enable fuzzy matching with these options:
 
-| Type | How paths combine | When to use it |
-|---|---|---|
-| `best_fields_per_word` (default) | Each word takes its best path, counting word rarity at each path by itself. | Fields with different roles, such as a title and a summary. |
-| `cross_fields` | Each word takes its best path, sharing the largest rarity count across all searched paths. | Parts of one thing, such as a first and last name or a street and city. |
-| `best_fields` | The document takes the score of one path, where the searched words together add the most. | Words that should match together in the same field. |
-| `most_fields` | All paths of a word count in full, with per-path rarity. | One text indexed in several ways, such as two analyzers. |
+- `'fuzziness'`: `'AUTO'` allows 0 edits under 3 letters, 1 under 6 and 2 on longer words; an explicit `0`, `1` or `2` applies to short words too while keeping at least one character unchanged. Words over 64 letters are searched without typing errors.
+- `'prefix_length'`: leading characters that must match exactly (`0` by default, up to `20`).
+- `'max_expansions'`: cap on expanded terms (`1`–`200`, default `50`). Smaller caps can omit matches; check client warnings.
 
-By default (`"type": "best_fields_per_word"`, the same as omitting `"type"`), each word counts at its best path and its rarity is counted at each path by itself, so a common word that is unusual in a title counts more there. All members of a wildcard text path count as one path for this.
-
-With `"best_fields_per_word"` or `"cross_fields"`, set `"tie_breaker"` to a number from `0` (the default) to `1` to add that share of what the word’s other paths would add. At `0`, only the word’s best path counts. At `0.3`, each other path where the word appears adds 30% of its score.
-
-When the paths are parts of one thing, such as a first and last name or a street and city, set `"type": "cross_fields"` in `$search`. Each word then shares one rarity count across all searched paths, using the largest of its counts there, so a word that is common in one part does not look artificially rare in another. If you know `cross_fields` from another search engine, the idea is the same here.
-
-In [people.cql](examples/people.cql), *Smith* is common in `last` (five rows) and appears once in `first` (row 2).
-
-<!-- example people.cql -->
+<!-- example fuzzy -->
 
 ```cql
-CREATE TABLE IF NOT EXISTS guide.people (
-    id int PRIMARY KEY, doc text
-);
-
-CREATE CUSTOM INDEX IF NOT EXISTS by_person ON guide.people (doc)
-USING 'org.apache.cassandra.index.sai.json.JsonIndex'
-WITH OPTIONS = {'text_paths':'first,last'};
-
-INSERT INTO guide.people (id,doc) VALUES (1,'{"first":"Robin","last":"Smith"}');
-INSERT INTO guide.people (id,doc) VALUES (2,'{"first":"Smith","last":"Clark"}');
-INSERT INTO guide.people (id,doc) VALUES (3,'{"first":"Robin","last":"Baker"}');
-INSERT INTO guide.people (id,doc) VALUES (4,'{"first":"Anna","last":"Smith"}');
-INSERT INTO guide.people (id,doc) VALUES (5,'{"first":"Paul","last":"Smith"}');
-INSERT INTO guide.people (id,doc) VALUES (6,'{"first":"Nora","last":"Smith"}');
-INSERT INTO guide.people (id,doc) VALUES (7,'{"first":"Owen","last":"Smith"}');
-```
-
-<!-- end -->
-
-With the default per-path rarity, searching `first` and `last` for `robin smith` ranks *Smith Clark* (row 2) above *Robin Smith* (row 1), because `smith` is rare in `first`.
-
-<!-- example perpath -->
-
-```cql
-SELECT id FROM guide.people
-WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith"}}}') LIMIT 2;
-```
-
-```text
-id
-2
-1
-```
-
-<!-- end -->
-
-With `"type": "cross_fields"`, `smith` takes its larger count across both paths, so *Robin Smith* (row 1) comes first.
-
-<!-- example crossfields -->
-
-```cql
-SELECT id FROM guide.people
-WHERE expr(by_person, '{"sort":{"$search":{"path":["first","last"],"query":"robin smith","type":"cross_fields"}}}') LIMIT 2;
+SELECT id FROM guide.books
+ORDER BY (doc.title, doc.summary) BM25 OF 'rivver' LIMIT 5
+WITH bm25_options = {'fuzziness': 1, 'prefix_length': 1, 'max_expansions': 20};
 ```
 
 ```text
@@ -323,15 +184,76 @@ id
 
 <!-- end -->
 
-With `"type": "best_fields"`, a document takes the score of one path, the one where the searched words together add the most. With `"matchCriteria": "all"`, that single path must contain every word, and with `minimumShouldMatch`, that single path must contain at least that many words. `"best_fields"` refuses `tie_breaker`. When searching one path or one word, `"best_fields"` behaves the same as the default search.
+In filters, `FUZZY` matches a whole string or string array element as written, and `TOKEN_FUZZY` matches one normalized word without stemming. Both take optional `~0`, `~1` or `~2` (default `2`, including on short strings) and refuse inputs over 64 characters. For multi-word fuzzy filters, use OpenSearch `match` in [`expr`](09-opensearch.md).
 
-In `guide.books`, book 7 (*Summit Maps* / *Read contours on foot*) has *Maps* in `title` and *Read* in `summary`, while book 17 (*Ice Maps* / *Read a glacier map*) has both words in `summary`. Under the default type, searching `title` and `summary` for `read map` with `"matchCriteria": "all"` returns both `17` and `7`. With `"type": "best_fields"`, only `17` matches, because one path must contain both words.
+<!-- example strings -->
+
+```cql
+SELECT id FROM guide.books
+WHERE doc.title FUZZY 'Rivver Trails' ~1;
+```
+
+```text
+id
+1
+```
+
+<!-- end -->
+
+<!-- example tokenfuzzy -->
+
+```cql
+SELECT id FROM guide.books
+WHERE doc.title TOKEN_FUZZY 'rivre' ~1 ORDER BY doc.price;
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+## How several paths are scored
+
+Set `'type'` in `bm25_options` to choose how paths combine. `'tie_breaker'` (`0` by default, up to `1`) adds that share of each word’s other paths under `best_fields_per_word` or `cross_fields`, and adds that share of the other matching paths under `best_fields`. `bm25_options` refuses `tie_breaker` with `most_fields`.
+
+| Type | How paths combine | When to use it |
+|---|---|---|
+| `best_fields_per_word` (default) | Best path per word, using per-path word rarity. | Fields with different roles, such as title and summary. |
+| `cross_fields` | Best path per word, sharing the largest rarity count across paths. | Parts of one thing, such as first and last name. |
+| `best_fields` | Best matching path plus `tie_breaker` times the other matching paths; each path checks all or `minimum_should_match` words under its own analyzer. | Words that should match together in one field. |
+| `most_fields` | Sum of all matching paths, with per-path rarity; each path checks all or `minimum_should_match` words under its own analyzer. | One text indexed with two analyzers. |
+
+With `best_fields` and `most_fields`, each path needs the required words by itself, split by its own query analyzer, so the paths can use different analyzers. Both accept all words (`'operator': 'AND'`) and `minimum_should_match`.
+
+In [people.cql](examples/people.cql), *Smith* appears five times in `last` and once in `first` (row 2 *Smith Clark*), so per-path rarity ranks row 2 ahead of row 1 (*Robin Smith*). `cross_fields` shares the larger count across both paths and puts *Robin Smith* first.
+
+<!-- example crossfields -->
+
+```cql
+SELECT id FROM guide.people
+ORDER BY (doc.first, doc.last) BM25 OF 'robin smith' LIMIT 2
+WITH bm25_options = {'operator': 'OR', 'type': 'cross_fields'};
+```
+
+```text
+id
+1
+3
+```
+
+<!-- end -->
+
+In `guide.books`, book 7 splits *read* and *map* across `summary` and `title`, while book 17 has both in `summary`. `best_fields` keeps only book 17.
 
 <!-- example bestfields -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"read map","matchCriteria":"all","type":"best_fields"}}}') LIMIT 5;
+ORDER BY (doc.title, doc.summary) BM25 OF 'read map' LIMIT 5
+WITH bm25_options = {'type': 'best_fields'};
 ```
 
 ```text
@@ -341,41 +263,14 @@ id
 
 <!-- end -->
 
-With `"type": "most_fields"`, all paths of a word count in full. Use it for one text indexed in several ways, such as two analyzers set up through a [collecting path](#collect-several-paths) with one source. `"most_fields"` refuses `tie_breaker`, `"matchCriteria": "all"` and any `minimumShouldMatch` above `1`.
-
-In [articles.cql](examples/articles.cql), `title` uses `english` (so *running* stems to *run*) and `exact` collects `title` with `standard` (so *running* stays distinct from *run*).
-
-<!-- example articles.cql -->
-
-```cql
-CREATE TABLE IF NOT EXISTS guide.articles (
-    id int PRIMARY KEY, doc text
-);
-
-CREATE CUSTOM INDEX IF NOT EXISTS by_article ON guide.articles (doc)
-USING 'org.apache.cassandra.index.sai.json.JsonIndex'
-WITH OPTIONS = {
-    'text_paths':'title,exact',
-    'sources.exact':'title',
-    'index_analyzer.title':'english',
-    'index_analyzer.exact':'standard'
-};
-
-INSERT INTO guide.articles (id,doc) VALUES (1,'{"title":"Run"}');
-INSERT INTO guide.articles (id,doc) VALUES (2,'{"title":"Running on the steep rocky mountain trail"}');
-INSERT INTO guide.articles (id,doc) VALUES (3,'{"title":"Lake map"}');
-INSERT INTO guide.articles (id,doc) VALUES (4,'{"title":"Pack gear"}');
-```
-
-<!-- end -->
-
-Searching `title` and `exact` for `running` with the default type puts row 1 (*Run*) ahead of row 2 (*Running on the steep rocky mountain trail*), because row 1 is shorter and row 2 counts only its single better path. With `"type": "most_fields"`, both paths count in full, so matching both the stem and the exact word puts row 2 first.
+In [articles.cql](examples/articles.cql), `title` uses `english` and `exact` collects `title` with `standard`. `most_fields` sums both paths, placing *Running on the steep rocky mountain trail* (2) ahead of *Run* (1).
 
 <!-- example mostfields -->
 
 ```cql
 SELECT id FROM guide.articles
-WHERE expr(by_article, '{"sort":{"$search":{"path":["title","exact"],"query":"running","type":"most_fields"}}}') LIMIT 2;
+ORDER BY (doc.title, doc.exact) BM25 OF 'running' LIMIT 2
+WITH bm25_options = {'type': 'most_fields'};
 ```
 
 ```text
@@ -386,11 +281,9 @@ id
 
 <!-- end -->
 
-When you want one combined field length across several parts and do not need per-path weights, use a [collecting path](#collect-several-paths).
-
 ## Search object members
 
-Products or documents often carry different member names inside an object, such as product attributes. Put a path ending in `.*`, such as `attributes.*`, in `text_paths` to index the words of every direct string and string-array member of that object in one analyzed field, however many distinct member names appear across the table.
+Put a trailing wildcard such as `attributes.*` in `text_paths` to index every direct string and string-array member of an object in one analyzed field. In queries, name one concrete member (never `attributes.*`). All members share one combined length and rarity unless a member is listed separately in `text_paths`.
 
 <!-- example attrs.cql -->
 
@@ -418,13 +311,10 @@ INSERT INTO guide.specs (id,doc) VALUES
 
 <!-- end -->
 
-In a search, name one concrete member such as `attributes.shell`, never `attributes.*` or `*`. Word matches, phrases, word patterns (including `"%"`), prefix searches, fuzzy searches, ranked `$search` and negation all work on the named member without crossing into sibling members. Row 1 has *waterproof* in `attributes.fabric`, so searching `attributes.shell` returns only row 3.
-
 <!-- example attrmatch -->
 
 ```cql
-SELECT id FROM guide.specs
-WHERE expr(by_spec, '{"filter":{"attributes.shell":{"$match":"waterproof"}}}');
+SELECT id FROM guide.specs WHERE doc.attributes.shell : 'waterproof';
 ```
 
 ```text
@@ -434,15 +324,9 @@ id
 
 <!-- end -->
 
-Ranked scores under `attributes.*` use the combined length of all members in that field together, and all members count as one path for word rarity. If a specific member, such as `attributes.code`, is also listed by itself in `text_paths`, that member gets its own field, analyzer and field length, and its words are omitted from `attributes.*`.
-
-A wildcard is allowed only after a dot at the end of a path (`attributes.*`, `a.b.*`), never `*` alone, `a.*.b` or `a.*.*`. You can list `attributes.*` in `typing_paths`, `phrase_paths`, `index_analyzer.attributes.*` and `query_analyzer.attributes.*` when it is in `text_paths`, but `pattern_paths` refuses wildcards.
-
-In the index, a word and its member name together take at most 1,024 bytes (including a 1-byte separator, so up to 1,023 UTF-8 bytes for ordinary names). Longer words are skipped on write with a warning and rejected in queries. A word pattern (other than `"%"`) or a fuzzy search accepts a member name of up to 499 bytes.
-
 ## Collect several paths
 
-A path in `text_paths` can collect values from other paths through the option `sources.<path>`, so one field covers several parts of a document. The source paths do not need to be in `text_paths` themselves, and a collecting path with a single source gives that text a second analyzer (for example `english` beside `whitespace` or `standard`).
+A path in `text_paths` with `sources.<path>` collects values from other paths into one analyzed field; a single source gives that text a second analyzer. It indexes strings, numbers as written, booleans, ISO 8601 UTC dates, UUIDs, object ids and one-level arrays of them, and phrases never cross values or sources. It duplicates its sources’ words in the index, and whole-value filters on a same-named document member still read that member directly. See [reference limits](12-reference.md#limits-and-defaults) for collecting path restrictions.
 
 <!-- example collect.cql -->
 
@@ -471,92 +355,10 @@ INSERT INTO guide.notes (id,doc) VALUES
 
 <!-- end -->
 
-Here `all` collects `title`, `body`, `tags` and every direct member of `attributes`. Searching `all` finds *river* from `title` and *tarp* from `attributes.gear` in one match.
-
 <!-- example collectmatch -->
 
 ```cql
-SELECT id FROM guide.notes
-WHERE expr(by_note, '{"filter":{"all":{"$match":"river tarp"}}}');
-```
-
-```text
-id
-1
-```
-
-<!-- end -->
-
-A collecting path supports `$match`, `$phrase` and ranked search (`$search` or `sort`) with its own analyzer, and counts from the index under the same rules as other text paths (omitting word positions unless it is named in `phrase_paths`, so `$phrase` on it reads documents unless listed there). It indexes strings, numbers as written (so `1000` does not find `1e3` and `12.5` does not find `12.50`), booleans (`true` and `false`), dates in ISO 8601 UTC (`2020-03-01T12:00:00Z`), UUIDs, object ids and one-level arrays of those. Nulls, `$binary` values, nested arrays and deeper objects are skipped. Each value stays separate for phrases, so no phrase crosses from one source, array element or object member into the next, even with `slop`.
-
-A collecting path fits best when a search spans the whole document with one combined length and one BM25 score across all parts, or when an `all` search must find words spread across several fields and dynamic object members (`attributes.*`) without naming each field in the query. Name separate paths in `$search` instead when fields need different weights (a collecting path scores every source equally) or when extra index space matters. Every collecting path stores another copy of its sources’ words and counts them again toward the per-document word and byte limits.
-
-A collecting path must be listed in `text_paths`. It cannot end in `.*`, cannot be a source of itself or of another collecting path, and cannot be in `typing_paths`. Inside `sources.<path>`, a wildcard such as `attributes.*` cannot stand for a member listed alongside it or for a sibling collecting path. If a document has a member with the same name as the collecting path, value filters and value sorts compare that member, while text searches on the path search only its sources.
-
-## Complete the last word
-
-With `prefix: true`, only the final word can be incomplete. `typing_paths` keeps original lowercased prefixes through stemming. Other paths use normal analysis. One letter is enough if it is the whole query. After a longer word, a single letter is left out until the next one is typed, so *river t* gives the same results as *river*, also with `all`.
-
-<!-- example prefix -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$search":{"path":"title","query":"river tr","prefix":true,"matchCriteria":"all"}}}') LIMIT 5;
-```
-
-```text
-id
-1
-```
-
-<!-- end -->
-
-## Allow typing mistakes
-
-Use `fuzzy` inside a word query. One edit inserts, removes or replaces a character, or swaps neighbors. The default permits two edits and protects the first character. Words shorter than three characters allow none. Words of three to five allow one. Words with digits or over 64 characters stay exact in a word query. With prefix enabled, the last word uses prefix matching instead.
-
-<!-- example fuzzy -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$search":{"path":["title","summary"],"query":"rivver","fuzzy":{"maxEdits":1,"prefixLength":1},"maxExpansions":20}}}') LIMIT 5;
-```
-
-```text
-id
-1
-3
-```
-
-<!-- end -->
-
-Ranked prefix and fuzzy searches choose alternative words to score. Smaller `maxExpansions` values can change the order or omit matches. Check driver warnings for skipped words or rows. A `$match` filter checks all alternatives and refuses this option.
-
-Set `"exactEdits": true` inside `fuzzy` (in `$match` or `$search`) or inside `$fuzzy` to let short words use up to `maxEdits` edits just like longer words, as long as at least one character of both words stays unchanged. A one-character word still allows no edits, a two-character word allows at most one, and a three- to five-character word allows up to two. Without `exactEdits`, the two-letter query `mp` allows no edits and matches nothing; with it, one edit finds *Maps* in titles.
-
-<!-- example exactedits -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":{"query":"mp","fuzzy":{"exactEdits":true}}}},"sort":{"price":1}}');
-```
-
-```text
-id
-29
-17
-7
-```
-
-<!-- end -->
-
-Use case-sensitive `$fuzzy` on a whole string or direct string array element. The same short-word limits and `"exactEdits": true` option apply. Edits can affect digits. Inputs over 64 characters are refused. `$fuzzy` also works under `$not` and `$nor`. Here *Trials* swaps two letters.
-
-<!-- example strings -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$fuzzy":{"value":"River Trials","maxEdits":1}}}}');
+SELECT id FROM guide.notes WHERE doc.all : 'river tarp';
 ```
 
 ```text
@@ -568,22 +370,22 @@ id
 
 ## Match a pattern
 
-Use `$like` or `$regexp` to match a whole string or direct string array element (such as a code or title format), and `$match` with `like` or `regex` to match a single analyzed word inside a text.
-
 | Operator | Matches | Letters |
 |---|---|---|
-| `$like` | Whole string or array element | Case-sensitive, as written |
-| `$regexp` | Whole string or array element | Case-sensitive, as written |
-| `$match` with `like` | One analyzed word | Literal letters normalized by the path’s analyzer |
-| `$match` with `regex` | One analyzed word | As written against the indexed words |
+| `LIKE` / `NOT LIKE` | Whole string or array element (`%`, `_`, optional `ESCAPE`) | Case-sensitive, as written |
+| `REGEX` / `RLIKE` | Whole string or array element | Case-sensitive, as written |
+| `TOKEN_LIKE` | One analyzed word (`%`, `_`, optional `ESCAPE`) | Literal letters normalized by the analyzer |
+| `TOKEN_REGEX` / `TOKEN_RLIKE` | One analyzed word | As written against indexed words |
 
-Case-sensitive `$like` tests a whole string or string array element. `%` matches any number of characters and `_` one. Prefer a literal start. With a leading wildcard, `pattern_paths` can help for three consecutive literal characters or a two-character literal suffix.
+Prefer a literal start. For leading wildcards in `LIKE` and `REGEX`, `pattern_paths` helps patterns with three fixed characters in a row, or a two-character suffix (where an end-of-string marker makes the third character). Add `ESCAPE '!'` to match literal `%` or `_` (`doc.code LIKE 'A!_50!%' ESCAPE '!'` finds book 4). `TOKEN_LIKE` and `TOKEN_REGEX` scan all words at the path when there is no fixed start; `TOKEN_LIKE '%'` and `TOKEN_REGEX '.*'` match documents with at least one indexed word.
+
+For case-insensitive pattern matching, use character classes (`doc.title REGEX '.*[Pp][Ii][Ee]'`), `TOKEN_LIKE` on a text path, or a lowercase copy in the document.
 
 <!-- example like -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$like":"%Tra_ls"}},"sort":{"price":1}}');
+WHERE doc.title LIKE '%Tra_ls' ORDER BY doc.price;
 ```
 
 ```text
@@ -594,29 +396,11 @@ id
 
 <!-- end -->
 
-There is no default escape. Name a single character beside `$like` with `$escape` and put it before a literal percent, underscore or the escape itself. Book 4 has code `A_50%`.
-
-<!-- example escaped -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"code":{"$like":"A!_50!%","$escape":"!"}}}');
-```
-
-```text
-id
-4
-```
-
-<!-- end -->
-
-In `$match`, pass `{"like": ...}` (with an optional one-character `"escape"`, without `$`) instead of `query` to match any single analyzed word at one or more analyzed paths. The path’s analyzer normalizes the literal letters between wildcards (for example, lowercasing them) without stripping word endings. A pattern beginning with `%` is compared against all words at the path (`pattern_paths` applies only to `$like` and `$regexp`). Here `%light%` finds *flight*, *moonlight* and *light* in book summaries.
-
 <!-- example wordlike -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"summary":{"$match":{"like":"%light%"}}},"sort":{"price":1}}');
+WHERE doc.summary TOKEN_LIKE '%light%' ORDER BY doc.price;
 ```
 
 ```text
@@ -628,37 +412,13 @@ id
 
 <!-- end -->
 
-A pattern of `"%"` alone finds documents that have at least one indexed word at the path (excluding empty strings, punctuation-only strings and strings with only stop words). It works under `$not` and `$nor` as well.
-
-<!-- example anyword -->
-
-```cql
-SELECT id FROM guide.items
-WHERE expr(by_item, '{"filter":{"tags":{"$match":{"like":"%"}}},"sort":{"title":1}}');
-```
-
-```text
-id
-1
-2
-3
-```
-
-<!-- end -->
-
-### Regular expressions
-
-Both `$regexp` (for a whole string or direct string array element) and `$match` with `regex` (for a single analyzed word) use the same syntax and limits as `REGEX` in CQL: `.`, `?`, `*`, `+`, `{n,m}`, `|`, `( )`, `[ ]`, `[^ ]`, `\d`, `\w`, `\s` and their negations `\D`, `\W`, `\S`, `\` escapes and `"..."` for literal text. Characters such as `^`, `$`, `@`, `#`, `&`, `~`, `<` and `>` are literal. Groups starting with `(?` (such as `(?:...)`, `(?i)` or lookarounds), backreferences and lazy quantifiers are not supported, patterns can be up to 1,000 characters, and invalid or overly complex patterns are refused.
-
-Use `$regexp` in a filter to match a whole string or direct string array element, such as `{"sku": {"$regexp": "MX-[0-9]{4}(-B)?"}}`. Upper and lower case differ. Use `.*text.*` to match part of a string, `.*` to match every string including an empty one, and `""` to match only an empty string. `$regexp` matches only strings (not `$uuid`, `$objectId`, `$date` or numbers), and works under `$not` and `$nor` (which read every document the other conditions let through, as with `$like` and `$fuzzy`). A path in `pattern_paths` helps an expression with three fixed characters in a row or a two-character fixed suffix, just as it helps `$like`. `$regex` is refused with a hint to use `$regexp`, because `$regex` matches parts of strings in other databases.
-
-Book 4’s code `A_50%` matches `[A-Z]_[0-9]{2}%` without needing an escape for `_` or `%`.
+`REGEX` matches the whole string (`.*text.*` for a part, `.*` for any string including `""`). Supported syntax includes `.`, `?`, `*`, `+`, `{n,m}`, `|`, `( )`, `[ ]`, `[^ ]`, `\d`, `\w`, `\s`, `\D`, `\W`, `\S`, `\` escapes and `"..."` literals. Characters such as `^`, `$`, `@`, `#`, `&`, `~`, `<` and `>` are literal. Groups starting with `(?`, backreferences and lazy quantifiers are refused; see [reference limits](12-reference.md#limits-and-defaults) for length limits.
 
 <!-- example wholeregexp -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"code":{"$regexp":"[A-Z]_[0-9]{2}%"}}}');
+WHERE doc.code REGEX '[A-Z]_[0-9]{2}%';
 ```
 
 ```text
@@ -668,17 +428,11 @@ id
 
 <!-- end -->
 
-To match a single analyzed word instead of a whole string, pass `{"regex": ...}` in `$match`, such as `{"body": {"$match": {"regex": "err(or)?[0-9]{3}"}}}`. The expression must match one whole analyzed word, never the whole string or a sequence across words, so an expression containing a space finds nothing when the analyzer splits on spaces, and `""` matches nothing. Unlike `like`, which applies the analyzer’s letter normalization to its literal characters, `regex` is compared as written against the words left by the analyzer, so with `standard` or `english`, `err.*` finds *Error* while `Err.*` finds nothing.
-
-Prefer an expression starting with fixed letters. Any expression without a fixed literal start is compared against all words at the path, as `like: "%..."` is. `".*"` alone finds documents that have at least one indexed word at the path. `regex` is a filter only, works under `$not` and `$nor` and in `count(*)`, cannot be used in `$search`, and produces no score.
-
-Here `tra(il|ck)` matches the stemmed words `trail` (*River Trails*, *Night Trails*) and `track` (*Dune Tracks*) in book titles.
-
 <!-- example wordregex -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"title":{"$match":{"regex":"tra(il|ck)"}}},"sort":{"price":1}}');
+WHERE doc.title TOKEN_REGEX 'tra(il|ck)' ORDER BY doc.price;
 ```
 
 ```text
@@ -690,4 +444,4 @@ id
 
 <!-- end -->
 
-Both `like` and `regex` in `$match` see the words as the index stores them. With a stemming analyzer such as `english`, `{"body": {"$match": {"like": "%unn%"}}}` does not find *running*, because the index stores it as `run`. For patterns over full words, index the text with `standard` too, for example through a [collecting path](#collect-several-paths) with that one source. Listing the path in `typing_paths` does not help, because word patterns look only at the words of the path itself.
+Both `TOKEN_LIKE` and `TOKEN_REGEX` see the words stored in the index. Under a stemming analyzer such as `english`, `doc.body TOKEN_LIKE '%unn%'` does not find *running* because the index stores `run`. Index the text with `standard` too, for example through a collecting path, if you need patterns over full words. `typing_paths` does not apply to word patterns.

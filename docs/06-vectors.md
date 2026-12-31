@@ -1,10 +1,10 @@
 # Find similar documents
 
-An embedding is a list of numbers representing the meaning of a document. Generate it in the application. Use the same model, dimensions and preprocessing for indexed documents and questions, following the model’s instructions for each. When a book changes, write the new text and embedding together.
+An embedding is a list of numbers representing the meaning of a document. Generate it in the application with the same model, dimensions and preprocessing for documents and questions. When a book changes, write the new text and embedding together.
 
 ## Store and search
 
-The [catalog](01-start.md#five-minute-start) uses three hand-written dimensions for walking, night and wildlife. Store vectors beside the document. Their SAI sets the comparison. Cosine compares directions and rejects zero or near-zero vectors on writes and reads. All components must be finite.
+The [catalog](01-start.md#five-minute-start) uses three hand-written dimensions for walking, night and wildlife. Store vectors beside the document; their Storage-Attached Index (SAI) sets `similarity_function` to `cosine` (default), `dot_product` or `euclidean`. Cosine compares directions and rejects zero or near-zero vectors on writes and reads. All components must be finite.
 
 <!-- example start.cql#3 -->
 
@@ -25,17 +25,15 @@ INSERT INTO guide.books (id,doc,embedding) VALUES
 
 <!-- end -->
 
-## Bind the vector in CQL
+## Search with ANN OF
 
-Use `ORDER BY embedding ANN OF` for approximate nearest neighbors. In a prepared statement, bind the expression as a JSON string and the vector as a list of floats. The driver sends the list as a CQL `vector<float, 3>`, just as it does on an insert.
-
-Use `'{}'` to search all documents. Rows without a live vector do not qualify. The three books nearest to the walking vector are *River Trails*, *Coast Paths* and *Dune Tracks*.
+Use `ORDER BY embedding ANN OF` for approximate nearest neighbors. In a prepared statement, bind the vector as a list of floats (`vector<float, 3>`). Rows without a live vector do not qualify. The three books nearest to the walking vector are *River Trails*, *Coast Paths* and *Dune Tracks*.
 
 <!-- example nearest -->
 
 ```cql
-SELECT id FROM guide.books WHERE expr(by_book, '{}')
-ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
+SELECT id FROM guide.books
+ORDER BY embedding ANN OF [1, 0, 0] LIMIT 3;
 ```
 
 ```text
@@ -47,13 +45,13 @@ id
 
 <!-- end -->
 
-To restrict the search, put only `filter` in the expression. Only matching documents can appear in the result; Cassandra chooses how to combine the filter and the vector search. Only two books match the river tag.
+Add CQL document conditions in `WHERE` to restrict the search. Only matching documents can appear; Cassandra chooses how to combine the filter and vector search. Only two books match the river tag.
 
 <!-- example filtered -->
 
 ```cql
-SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"tags":"river"}}')
-ORDER BY embedding ANN OF [1,0,0] LIMIT 3 WITH ann_options = {'rerank_k': 20};
+SELECT id FROM guide.books WHERE doc.tags = 'river'
+ORDER BY embedding ANN OF [1, 0, 0] LIMIT 3 WITH ann_options = {'rerank_k': 20};
 ```
 
 ```text
@@ -64,75 +62,41 @@ id
 
 <!-- end -->
 
-Set `LIMIT` from 1 through 1,000. Vector searches return a single page even if the driver requests fewer rows. The [page weight limit](04-sorting.md#read-a-page) can cut that page short. Rows with equal scores come in any order.
+Set `LIMIT` from 1 through 1,000. Vector searches return one page even with a smaller driver fetch size, and rows with equal scores arrive in any order. An operator [page byte limit](12-reference.md#for-operators) can cut that page short.
 
-A vector search reads one replica (`ONE` or `LOCAL_ONE`). Set `LOCAL_ONE` on the statement; a higher level such as `LOCAL_QUORUM` is lowered to one replica with a warning to the client, and `SERIAL` and `LOCAL_SERIAL` are refused. When a replica fails, Cassandra asks another one. Right after a write, a vector search can still miss the change, because it asks only one replica, which may not have it yet. A read by key at `LOCAL_QUORUM` shows it.
+A vector search reads one replica (`ONE` or `LOCAL_ONE`). Set `LOCAL_ONE` on the statement; a higher level such as `LOCAL_QUORUM` is lowered to one replica with a warning, and `SERIAL` and `LOCAL_SERIAL` are refused. Right after a write, a vector search can miss the change until that replica receives it; a key read at `LOCAL_QUORUM` shows it.
 
-## Choose candidates
+For filters built at run time, combine `WHERE expr(by_book, ?)` with `ORDER BY embedding ANN OF ?`, or put the vector in JSON with [`knn`](09-opensearch.md) or [the Data API](10-data-api.md).
 
-The optional `rerank_k` in `WITH ann_options` sets how many candidate vectors to compare. Choose a value of at least `LIMIT` (up to the `sai_ann_rerank_k_max_value` guardrail, 4,000 by default), set `0` or less to turn reranking off, or omit the clause to let Cassandra choose. The example above asks for 20 candidates and returns up to three books. You can also set the boolean `use_pruning` option in `WITH ann_options`.
+## Tune reranking
 
-Prepare this statement once to vary both counts between searches. Keep the option name in the CQL and bind its value as an `int`.
+Pass `WITH ann_options` to tune vector search:
+
+- `rerank_k`: how many vectors to rerank before taking the top `LIMIT`. Set it to at least `LIMIT` (up to `sai_ann_rerank_k_max_value`, default 4,000), set `0` or less to turn reranking off, or omit it for automatic selection.
+- `use_pruning`: boolean to enable or disable graph pruning.
+
+Prepare this statement once to vary both counts between searches. Keep the option name in CQL and bind its value as an `int`.
 
 <!-- example ann.cql#0 -->
 
 ```cql
-SELECT id FROM guide.books WHERE expr(by_book, ?)
+SELECT id FROM guide.books WHERE doc.tags = (text) ?
 ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?};
 ```
 
 <!-- end -->
 
-For the river search, bind `'{"filter":{"tags":"river"}}'`, `[1.0, 0.0, 0.0]`, `3` and `20`, in that order. The [Python example](#combine-words-and-meaning) binds the candidate count with a fixed limit.
-
-A larger `rerank_k` finds more of the rows that are really the nearest, and costs more. It changes nothing when all eligible vectors are compared. Test with questions whose expected hits you know.
-
-## Put the vector in JSON
-
-To send the query as a single JSON string, put the vector in a `$vector` sort and the optional candidate count in `candidates`. This gives the same search as the filtered CQL example. Use one form per statement.
-
-<!-- example jsonvector -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"tags":"river"},"sort":{"$vector":[1,0,0]},"candidates":20}') LIMIT 3;
-```
-
-```text
-id
-1
-3
-```
-
-<!-- end -->
-
-For a long vector, `$binary` accepts base64 of 32-bit floats, highest byte first. This encodes `[1,0,0]` for the unfiltered search.
-
-<!-- example binary -->
-
-```cql
-SELECT id FROM guide.books
-WHERE expr(by_book, '{"sort":{"$vector":{"$binary":"P4AAAAAAAAAAAAAA"}}}') LIMIT 3;
-```
-
-```text
-id
-1
-4
-10
-```
-
-<!-- end -->
+For the river search, bind `'river'`, `[1.0, 0.0, 0.0]`, `3` and `20`. A larger `rerank_k` improves recall at higher cost; test with questions whose expected hits you know.
 
 ## Combine words and meaning
 
-A word **filter** can restrict a vector sort. This discards every document that lacks the word.
+A word **filter** can restrict a vector search, discarding documents that lack the word.
 
 <!-- example combined -->
 
 ```cql
-SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$match":"river"}}}')
-ORDER BY embedding ANN OF [1,0,0] LIMIT 3;
+SELECT id FROM guide.books WHERE doc.title : 'river'
+ORDER BY embedding ANN OF [1, 0, 0] LIMIT 3;
 ```
 
 ```text
@@ -143,13 +107,11 @@ id
 
 <!-- end -->
 
-For a result that can come from **either** search, run two reads. A query cannot combine a text sort and a vector sort. Use the same eligibility and access filters on both. Do not add a text score to a vector similarity. They use different scales.
+For hits from **either** words or meaning, run two reads with the same access and eligibility filters and merge by primary key. A query cannot combine `BM25 OF` and `ANN OF`, and their scores use different scales.
 
 ![Two independent lists contribute points to the same book. Add the points and sort the books by their totals.](fusion.svg)
 
-Reciprocal rank fusion awards each hit `1 / (60 + rank)` points per list, starting at rank 1. A missing book gets zero from that list. The constant 60 is a choice in this example. It gives a book appearing in both lists a good chance to outrank a single high hit. Increase the number fetched per list if too many useful books miss the cutoff.
-
-Run [fusion.py](examples/fusion.py) with the [connection](examples/connect.py) and [read](examples/search.py) helpers. It merges by primary key, breaks equal totals by ID and returns three sources.
+Reciprocal rank fusion awards `1 / (60 + rank)` per list starting at rank 1. Run [fusion.py](examples/fusion.py) with [connect.py](examples/connect.py) and [search.py](examples/search.py); it combines a dynamic filter in `expr` with CQL `BM25 OF` and `ANN OF`.
 
 <!-- example fusion.py -->
 
@@ -169,13 +131,10 @@ def fuse(*lists):
     return sorted(scores, key=lambda key: (-scores[key], key))
 
 
-def retrieve(session, text, nearest, question, embedding, filters, candidates):
-    expr = {'filter': filters} if filters else {}
-    sort = {'$search': {'path': ['title', 'summary'], 'query': question}}
-    text_query = text.bind((json.dumps({**expr, 'sort': sort}, allow_nan=False),))
-    vector_query = nearest.bind((json.dumps(expr, allow_nan=False), embedding, candidates))
-    words = list(read(session, text_query))
-    near = list(read(session, vector_query))
+def retrieve(session, text, nearest, question, embedding, filters, rerank_k):
+    expr = json.dumps({'query': {'bool': {'filter': filters}}} if filters else {}, allow_nan=False)
+    words = list(read(session, text.bind((expr, question))))
+    near = list(read(session, nearest.bind((expr, embedding, rerank_k))))
     docs = {row.id: json.loads(row.doc) for row in words + near}
     ids = fuse([row.id for row in words], [row.id for row in near])
     return [(key, docs[key]) for key in ids[:3]]
@@ -185,13 +144,14 @@ if __name__ == '__main__':
     with cluster() as client:
         session = client.connect()
         text = session.prepare(
-            'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) LIMIT 5')
+            'SELECT id, doc FROM guide.books WHERE expr(by_book, ?) '
+            "ORDER BY (doc.title, doc.summary) BM25 OF ? LIMIT 5 WITH bm25_options = {'operator': 'OR'}")
         nearest = session.prepare(
-            'SELECT id,doc FROM guide.books WHERE expr(by_book, ?) '
+            'SELECT id, doc FROM guide.books WHERE expr(by_book, ?) '
             "ORDER BY embedding ANN OF ? LIMIT 5 WITH ann_options = {'rerank_k': ?}")
         nearest.consistency_level = ConsistencyLevel.LOCAL_ONE
         for key, doc in retrieve(session, text, nearest, 'river trails', [1, 0, 0],
-                                 {'price': {'$lte': 24}}, candidates=20):
+                                 [{'range': {'price': {'lte': 24}}}], rerank_k=20):
             print(key, doc['title'])
 ```
 

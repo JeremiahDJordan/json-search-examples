@@ -1,4 +1,3 @@
-import json
 import random
 import time
 
@@ -29,8 +28,7 @@ def read(session, statement, state=None):
 def books(session, prepared, tag):
     if not isinstance(tag, str):
         raise TypeError('Expected a tag string')
-    expr = {'filter': {'tags': tag}, 'sort': {'price': 1}}
-    bound = prepared.bind((json.dumps(expr, allow_nan=False),))
+    bound = prepared.bind((tag,))
     bound.fetch_size = 2
     state = None
     while True:
@@ -45,6 +43,7 @@ if __name__ == '__main__':
     with cluster() as client:
         session = client.connect()
         prepared = session.prepare(
-            'SELECT id FROM guide.books WHERE expr(by_book, ?) LIMIT 5')
+            'SELECT id FROM guide.books WHERE doc.tags = (text) ? '
+            'ORDER BY doc.price LIMIT 5')
         for ids in books(session, prepared, 'walk'):
             print(ids)
