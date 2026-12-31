@@ -189,7 +189,7 @@ WHERE expr(by_book, '{"filter":{"sale":{"$exists":true,"$ne":null}}}');
 
 -- nofield
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"$not":{"sale":{"$gt":20}}}}');
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"sale":{"$gt":10}}},"sort":{"price":1}}');
 
 -- invalidgroup
 SELECT id FROM guide.books WHERE expr(by_book, '{"filter":{"title":{"$not":{"$eq":"River Trails"}}}}');

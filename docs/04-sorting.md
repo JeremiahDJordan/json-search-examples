@@ -82,7 +82,7 @@ id
 
 <!-- end -->
 
-To place absent paths and `null` together at either end in either direction, pass an object with `order` (`"asc"`, the default, or `"desc"`) and `missing` (`"_first"` or `"_last"`). With `missing` set, absent fields and `null` share the same place (they tie with each other and let the next sort field decide), unlike the default where absent fields come first ascending and last descending with `null` next to them as a separate value. Other search engines default to missing values last in both directions. Providing a replacement value in place of a missing one is not supported.
+To place absent paths, `null`, objects and arrays together at either end in either direction, pass an object with `order` (`"asc"`, the default, or `"desc"`) and `missing` (`"_first"` or `"_last"`). With `missing` set, they all share the same place (they tie with each other and let the next sort field decide), unlike the default where absent fields come first ascending and last descending with `null` next to them as a separate value. Other search engines default to missing values last in both directions. Providing a replacement value in place of a missing one is not supported.
 
 In [listings.cql](examples/listings.cql), items 3 and 4 are in stock without a price (`price` absent on 3 and `null` on 4).
 

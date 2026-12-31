@@ -17,7 +17,7 @@
   ["Both", {"$and":[{"tags":"walk"},{"tags":"night"}]}],
   ["Either", {"$or":[{"price":12},{"price":24}]}],
   ["Negate equality", {"$not":{"sale":15}}],
-  ["Negate a range", {"$not":{"sale":{"$gt":20}}}],
+  ["Negate a range", {"$not":{"sale":{"$gt":10}}}],
   ["Explicit null", {"sale":null}],
   ["Numeric string", {"price":"12"}],
   ["Whole array", {"tags":["walk","river"]}],

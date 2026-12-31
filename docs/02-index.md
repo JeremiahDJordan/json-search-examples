@@ -188,4 +188,4 @@ Leave out restrictions on clustering columns, `_id`, `DISTINCT`, `GROUP BY` and 
 
 ## Cluster requirements
 
-Use Murmur3Partitioner and no static columns. Upgrade every node and set `storage_compatibility_mode` to `UPGRADING` or `NONE` in cassandra.yaml.
+Use Murmur3Partitioner. A table with clustering columns may have static columns: a query can select them but not filter on them, and a partition with only a static row has no document. Upgrade every node and set `storage_compatibility_mode` to `UPGRADING` or `NONE` in cassandra.yaml.

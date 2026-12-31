@@ -42,7 +42,7 @@ Keep the `_id` condition above and replace the price test with the members of ea
 | Both | `{"$and":[{"tags":"walk"},{"tags":"night"}]}` | 2 |
 | Either | `{"$or":[{"price":12},{"price":24}]}` | 1, 3 |
 | Negate equality | `{"$not":{"sale":15}}` | 1, 3 |
-| Negate a range | `{"$not":{"sale":{"$gt":20}}}` | 2 |
+| Negate a range | `{"$not":{"sale":{"$gt":10}}}` | 1, 3 |
 | Explicit null | `{"sale":null}` | 1 |
 | Numeric string | `{"price":"12"}` | none |
 | Whole array | `{"tags":["walk","river"]}` | 1 |
@@ -70,18 +70,19 @@ id
 
 <!-- end -->
 
-Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both negate `$eq`, `$in`, `$all`, `$size`, `$like`, `$regexp`, `$fuzzy`, `$phrase` and `$match`, and those negated tests also find documents that omit the field or hold a value of another type, including documents without text at a `$match` or `$phrase` path. In particular, `$ne` and `$nin` include absent fields. Negating a range such as `$gt` produces `$lte`, which still requires a value of the bound’s type at the path, excluding null and missing values. Only book 2 qualifies here.
+Put `$not` around a filter to invert it, or `$nor` around an array of filters to require that none of them match. Both return every document that the inner filter does not match, including documents that omit the path, hold `null` or another type, or lack text at a `$match` or `$phrase` path. In particular, `$ne` and `$nin` include absent fields, and negating a range such as `$gt` includes documents without a value of that type. To keep only documents that have a value at the path, use the opposite range (such as `$lte`) instead of `$not`. Within the first three books, negating `$gt: 10` on `sale` drops book 2 (`15`) and returns book 1 (`null`) and book 3 (absent).
 
 <!-- example nofield -->
 
 ```cql
 SELECT id FROM guide.books
-WHERE expr(by_book, '{"filter":{"$not":{"sale":{"$gt":20}}}}');
+WHERE expr(by_book, '{"filter":{"_id":{"$in":[1,2,3]},"$not":{"sale":{"$gt":10}}},"sort":{"price":1}}');
 ```
 
 ```text
 id
-2
+1
+3
 ```
 
 <!-- end -->
@@ -107,7 +108,7 @@ Use an explicit `$and` when repeating a path. Duplicate JSON names are rejected.
 
 ## Arrays and objects
 
-Scalar equality also checks direct array elements. Bare ranges (`$gt`, `$gte`, `$lt`, `$lte`) do not look at array elements. To find arrays with an element in a range, wrap one or two bounds in `$elemMatch`. One element must meet both bounds. Only `$gt`, `$gte`, `$lt` and `$lte` are allowed inside `$elemMatch`. Negating `$elemMatch` with `$not` or `$nor` finds all other documents, including those without an array at the path.
+Scalar equality also checks direct array elements. Bare ranges (`$gt`, `$gte`, `$lt`, `$lte`) do not look at array elements. To find arrays with an element in a range, wrap one or two bounds in `$elemMatch`. One element must meet both bounds. Inside `$elemMatch`, use a range (`$gt`, `$gte`, `$lt`, `$lte`) or a single `$eq` or `$in` (which matches only arrays, not bare scalars). Negating `$elemMatch` with `$not` or `$nor` finds all other documents, including those without an array at the path.
 
 On the [items table](02-index.md#choose-options), item 1 has sizes `[39, 42]` and item 2 has `[36, 44]`. Only item 1 has a single element from 38 up to 41.
 

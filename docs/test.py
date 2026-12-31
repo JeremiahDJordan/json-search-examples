@@ -156,8 +156,10 @@ def run(session):
         'SELECT count(*) FROM guide.items WHERE expr(by_item, \'{"filter":{"$nor":[]}}\')').one().count == 4
     assert session.execute(
         'SELECT count(*) FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"title":{"$match":"the and"}}}}\')').one().count == 4
-    assert [r.id for r in session.execute(
-        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"sale":{"$gt":20}}]}}\')')] == [2]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"sale":{"$gt":20}}]}}\')')) == [1, 2, 3]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]},"$nor":[{"sale":{"$gt":10}}]}}\')')) == [1, 3]
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"sort":{"$search":{"path":["title","tags"],"query":"the run trail-10","matchCriteria":"all"}}}\') LIMIT 3')] == [1]
     assert [r.id for r in session.execute(
@@ -264,6 +266,11 @@ def run(session):
         })
         assert [r.id for r in session.execute(
             'SELECT id FROM guide.books WHERE expr(by_book, %s)', (expr,))] == expected_ids, (order_opt, missing_opt, title_dir)
+    # Objects and arrays share the place of missing values when it is named
+    for edition, expected_ids in [({}, [2, 1, 4]), ({'missing': '_last'}, [4, 2, 1]), ({'missing': '_first'}, [4, 2, 1])]:
+        expr = json.dumps({'filter': {'_id': {'$in': [1, 2, 4]}}, 'sort': {'edition': edition, 'title': 1}})
+        assert [r.id for r in session.execute(
+            'SELECT id FROM guide.books WHERE expr(by_book, %s)', (expr,))] == expected_ids, edition
     # Default order in long form is asc; empty object is asc with default missing order (absent, null, 15)
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$in":[1,2,3]}},"sort":{"sale":{}}}\')')] == [3, 1, 2]
@@ -427,9 +434,15 @@ def run(session):
         'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"ref":{"$regexp":".*"}}}\')')] == [2]
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.refs WHERE expr(by_ref, \'{"filter":{"$not":{"ref":{"$regexp":".*"}}}}\')')] == [1]
-    # $elemMatch: bare range ignores elements, negation includes missing array
+    # $elemMatch: bare range ignores elements, single $eq/$in matches arrays only, negation includes missing array
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$gte":38}}}\')')] == []
+    assert [r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$elemMatch":{"$eq":39}}}}\')')] == [1]
+    assert sorted(r.id for r in session.execute(
+        'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"sizes":{"$elemMatch":{"$in":[36,39]}}}}\')')) == [1, 2]
+    assert list(session.execute(
+        'SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"price":{"$elemMatch":{"$eq":12}}}}\')')) == []
     assert [r.id for r in session.execute(
         'SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"$not":{"sizes":{"$elemMatch":{"$gte":38,"$lt":41}}}},"sort":{"title":1}}\')')] == [4, 2, 3]
     # Clustered table: whole-table paging across partitions and token range
@@ -492,8 +505,9 @@ def run(session):
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"\"}}}}')", 'a character other than %'),
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"%\",\"escape\":\"ab\"}}}}')", 'one character'),
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"title\":{\"$match\":{\"like\":\"a\",\"query\":\"a\"}}}}')", 'Not beside like'),
-        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{}}}}')", 'Not an object with a range'),
-        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$eq\":39}}}}')", 'other conditions on an element than $gt, $gte, $lt and $lte'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{}}}}')", 'Not an object with a condition'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$eq\":39,\"$lt\":41}}}}')", 'other conditions on an element than one $eq or $in or a range of $gt, $gte, $lt and $lte'),
+        ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$ne\":39}}}}')", 'other conditions on an element than one $eq or $in or a range of $gt, $gte, $lt and $lte'),
         ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gt\":38,\"$gte\":39}}}}')", 'A second bound on the same side'),
         ("SELECT id FROM guide.items WHERE expr(by_item, '{\"filter\":{\"sizes\":{\"$elemMatch\":{\"$gte\":38,\"$lt\":\"41\"}}}}')", 'The bounds have different types'),
         ("SELECT id FROM guide.books WHERE expr(by_book, '{\"filter\":{\"_id\":{\"$elemMatch\":{\"$gt\":1}}}}')", 'The operator is not accepted on _id'),
@@ -580,7 +594,7 @@ def run(session):
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$options":"i","$regex":"river"}}}\')', 'Unknown operator, use $regexp, which matches the whole string (.*text.* for a part)'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":1}}}\')', 'Not a string'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"_id":{"$regexp":"1"}}}\')', 'The operator is not accepted on _id'),
-        ('SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$elemMatch":{"$regexp":"merino"}}}}\')', 'other conditions on an element than $gt, $gte, $lt and $lte'),
+        ('SELECT id FROM guide.items WHERE expr(by_item, \'{"filter":{"tags":{"$elemMatch":{"$regexp":"merino"}}}}\')', 'other conditions on an element than one $eq or $in or a range of $gt, $gte, $lt and $lte'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(?i)river"}}}\')', '(?'),
         ('SELECT id FROM guide.books WHERE expr(by_book, \'{"filter":{"title":{"$regexp":"(a)\\\\1"}}}\')', 'backreference'),
         (f'SELECT id FROM guide.books WHERE expr(by_book, \'{{"filter":{{"title":{{"$regexp":"{"a" * 1001}"}}}}}}\')', '1000'),
@@ -973,8 +987,37 @@ def run(session):
         ]:
             c, t = trace_text(cql, params)
             assert c == expected_cnt and 'the lists cannot decide the filter' in t, (cql, c, t)
+        # Clustered table with a static column: select static column, static-only partition has no document, filter on static refused
+        session.execute(
+            'CREATE TABLE IF NOT EXISTS guide.static_shelf '
+            '(tenant text, label text static, id int, doc text, PRIMARY KEY (tenant, id))'
+        )
+        wait_schema('static_shelf')
+        session.execute(
+            "CREATE CUSTOM INDEX IF NOT EXISTS by_static_shelf ON guide.static_shelf (doc) "
+            "USING 'org.apache.cassandra.index.sai.json.JsonIndex'"
+        )
+        wait_schema('static_shelf', 'by_static_shelf')
+        session.execute("INSERT INTO guide.static_shelf (tenant, label, id, doc) VALUES ('north', 'North Shelf', 1, '{\"price\":12}')")
+        session.execute("INSERT INTO guide.static_shelf (tenant, label, id, doc) VALUES ('north', 'North Shelf', 2, '{\"price\":24}')")
+        session.execute("INSERT INTO guide.static_shelf (tenant, label) VALUES ('empty', 'Empty Shelf')")
+        assert sorted((r.tenant, r.label, r.id) for r in session.execute(
+            "SELECT tenant, label, id FROM guide.static_shelf WHERE expr(by_static_shelf, '{}')")) == [
+            ('north', 'North Shelf', 1), ('north', 'North Shelf', 2)]
+        assert [(r.tenant, r.label, r.id) for r in session.execute(
+            "SELECT tenant, label, id FROM guide.static_shelf WHERE expr(by_static_shelf, '{\"sort\":{\"price\":-1}}')")] == [
+            ('north', 'North Shelf', 2), ('north', 'North Shelf', 1)]
+        assert list(session.execute(
+            "SELECT tenant, label, id FROM guide.static_shelf WHERE tenant = 'empty' AND expr(by_static_shelf, '{}')")) == []
+        assert session.execute("SELECT count(*) FROM guide.static_shelf WHERE expr(by_static_shelf, '{}')").one().count == 2
+        try:
+            session.execute("SELECT id FROM guide.static_shelf WHERE label = 'North Shelf' AND expr(by_static_shelf, '{}')")
+        except InvalidRequest:
+            pass
+        else:
+            raise AssertionError('accepted a filter on a static column beside expr()')
     finally:
-        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra', 'phrase_extra'):
+        for tbl in ('attr_extra', 'attr_len', 'type_order', 'uuid_ids', 'collect_extra', 'desc_msgs', 'regexp_extra', 'phrase_extra', 'static_shelf'):
             # A drop flushes the other tables, too, which takes a while on a slow disk
             session.execute(f'DROP TABLE IF EXISTS guide.{tbl}', timeout=60)
     # Counts at LOCAL_ONE and LOCAL_QUORUM match for index-counted filters and row-reading filters

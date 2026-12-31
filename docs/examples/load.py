@@ -60,6 +60,8 @@ def load(session):
     if not re.fullmatch(r"[A-Za-z0-9_-]+", dc) or rf < 1:
         raise ValueError("Invalid data center or replication factor")
     setup[0] = setup[0].replace("'datacenter1':1", f"'{dc}':{rf}")
+    # On a busy machine it can take a while until all nodes know a new table.
+    session.cluster.max_schema_agreement_wait = 60
     for statement in setup:
         session.execute(statement)
     insert = session.prepare('INSERT INTO guide.books (id,doc,embedding) VALUES (?,?,?)')
