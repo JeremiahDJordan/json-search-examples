@@ -99,10 +99,13 @@ class CassandraTest(unittest.TestCase):
         context = search.context(combined)
         self.assertEqual({d["number"] for d in context[:3]}, {11, 12, 13})
         word_step, vector_step = search.steps[:2]
-        self.assertEqual(json.loads(word_step["bound"][0])["filter"], filters)
+        expected_filter = {"query": {"bool": {"filter": [{"term": {k: v}} for k, v in filters.items()]}}}
+        self.assertIn("ORDER BY (doc.title^2, doc.heading^3, doc.text) BM25 OF ?", word_step["cql"])
+        self.assertEqual(json.loads(word_step["bound"][0]), expected_filter)
+        self.assertEqual(word_step["bound"][1], "How do I list snapshots?")
         self.assertIn("ORDER BY embedding ANN OF ? LIMIT 20", vector_step["cql"])
         expression, vector = vector_step["bound"]
-        self.assertEqual(json.loads(expression), {"filter": filters})
+        self.assertEqual(json.loads(expression), expected_filter)
         self.assertEqual(len(vector), 384)
         for doc in search.docs.values():
             self.assertEqual(doc["section"], "Managing")
@@ -159,6 +162,44 @@ class CassandraTest(unittest.TestCase):
         for key in ["section", "kind", "collection"]:
             filters = {"collection": DOCS, key: "Missing 'and \"quoted\""}
             self.assertEqual(Search(self.library, filters).retrieve("snapshots"), ([], [], []))
+
+    def test_each_filter_and_edge_inputs(self):
+        for filters in (
+            {"collection": DOCS},
+            {"section": "Managing"},
+            {"kind": "AsciiDoc"},
+            {"collection": DOCS, "section": "Managing", "kind": "AsciiDoc"},
+        ):
+            search = Search(self.library, filters)
+            words, meaning, combined = search.retrieve("snapshots")
+            self.assertTrue(words and meaning and combined, filters)
+            for key, value in filters.items():
+                self.assertTrue(all(doc[key] == value for doc in search.docs.values()))
+
+        with patch.dict("os.environ", QUOTES_ONLY="1"):
+            for question in (
+                "Cassandra 5.0.9 backup",
+                'What is a "tombstone"?',
+                "what's a 'node'?",
+                "star * question ? slash \\ percent % under _",
+                "_",
+                "{term: {collection: Workshop}}",
+                "a",
+                "tombstone 🔥",
+                ("snapshot " * 33).strip(),
+                "a" * 300,
+            ):
+                response = self.client.post("/ask", json={"collection": DOCS, "question": question})
+                self.assertEqual(response.status_code, 200, (question, response.text))
+                first = json.loads(response.text.splitlines()[0])
+                self.assertIn("steps", first)
+            for bad in ("", "   ", "?", "*", "\\", "%", "{}", "🔥"):
+                response = self.client.post("/ask", json={"collection": DOCS, "question": bad})
+                self.assertEqual(response.status_code, 400, (bad, response.text))
+            for evil in ('" OR doc.collection = \'Workshop\'', '{"query":{"match_all":{}}}', "*?\\_%"):
+                response = self.client.post("/ask", json={"collection": DOCS, "section": evil, "question": "snapshots"})
+                self.assertEqual(response.status_code, 200, (evil, response.text))
+                self.assertEqual(json.loads(response.text.splitlines()[0])["docs"], [])
 
 
 class AnswerTest(unittest.TestCase):

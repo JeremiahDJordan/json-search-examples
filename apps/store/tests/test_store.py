@@ -196,8 +196,12 @@ def test_count_deadline_and_slow_counts(shops):
 
 def test_words_and_numbers(shops):
     first, _, _ = shops
-    suggestions = first.get("/api/suggest?q=stormr").json()["suggestions"]
+    suggest_res = first.get("/api/suggest?q=stormr").json()
+    suggestions = suggest_res["suggestions"]
     assert suggestions and all(p["name"].startswith("Stormridge") for p in suggestions)
+    assert "BM25 OF ?" in suggest_res["trace"][0]["cql"]
+    sku_suggest = first.get("/api/suggest?q=1004").json()
+    assert sku_suggest["suggestions"] and "doc.sku LIKE ?" in sku_suggest["trace"][0]["cql"]
     for query, sort in [("wterproof prka", "price_asc"), ("Kestrel parkas", "relevance")]:
         items = search(first, q=query, sort=sort)["products"]
         assert items and all("Parka" in p["name"] for p in items)
@@ -263,6 +267,7 @@ def test_live_inventory(shops):
     assert first.post(path, headers={"Origin": "http://testserver"}, data=update).status_code == 415
     saved = first.post(path, headers={"Origin": "https://testserver"}, json=update)
     assert saved.json()["verified_in_search"]
+    assert "doc.sku = (text) ?" in saved.json()["trace"][-1]["cql"]
     result = search(second, q=sku)
     assert [o["count"] for o in result["facets"]["price"]] == ["0", "1", "0", "0"]
     assert count(result, "in_stock", True) == "0"
@@ -298,7 +303,8 @@ def test_vectors_and_hybrid_pages(shops):
         similar = detail["trace"][-1]
         assert "ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}" in similar["cql"]
         assert similar["values"][2:] == [6, 60]
-        assert similar["values"][0]["filter"]["category"] == "packs"
+        assert {"term": {"category": "packs"}} in similar["values"][0]["query"]["bool"]["filter"]
+        assert similar["values"][0]["query"]["bool"]["must_not"] == [{"ids": {"values": [product["sku"]]}}]
         assert len(similar["values"][1]) == 384
         for item in detail["similar"]:
             assert item["sku"] != product["sku"] and item["category"] == "packs" and item["in_stock"]
@@ -309,7 +315,7 @@ def test_vectors_and_hybrid_pages(shops):
         assert meaning["cql"] == similar["cql"]
         assert meaning["values"][2:] == [60, 300]
         assert meaning["rows"] == 60
-        assert meaning["values"][0] == {"filter": {"in_stock": True}}
+        assert meaning["values"][0] == {"query": {"bool": {"filter": [{"term": {"in_stock": True}}]}}}
         assert len(meaning["values"][1]) == 384
         unfiltered = search(first, q=args["q"], mode="hybrid")
         assert unfiltered["trace"][1]["values"][0] == {}
@@ -322,3 +328,88 @@ def test_vectors_and_hybrid_pages(shops):
         for session, real_execute in originals:
             session.execute = real_execute
     assert not warnings, warnings
+
+
+def test_each_filter_and_all_together(shops):
+    first, _, _ = shops
+    single_filters = [
+        {"category": "outerwear"},
+        {"in_stock": "true"},
+        {"price": "$50 to under $120"},
+        {"rating": "4.5"},
+        {"brand": "Kestrel Craft"},
+        {"color": "pine"},
+        {"size": "M"},
+    ]
+    for params in single_filters:
+        res = search(first, include_facets=False, **params)
+        assert res["products"], params
+    # All filters together (including category-specific specs)
+    combined = search(
+        first,
+        include_facets=False,
+        category="outerwear",
+        in_stock="true",
+        price="$120 to under $250",
+        rating="3.5",
+        brand="Kestrel Craft",
+        color="pine",
+        size="M",
+        **{"specs.insulation": "down", "specs.windproof": "true", "specs.waterproof_mm": "10000"},
+    )
+    for item in combined["products"]:
+        assert item["category"] == "outerwear" and item["in_stock"]
+        assert 120 <= item["price"] < 250 and item["rating"] >= 3.5
+        assert item["brand"] == "Kestrel Craft" and "pine" in item["colors"] and "M" in item["sizes"]
+        assert item["specs"]["insulation"] == "down" and item["specs"]["windproof"] is True
+        assert item["specs"]["waterproof_mm"] >= 10000
+
+
+def test_edge_inputs_no_error(shops):
+    first, _, _ = shops
+    queries = [
+        "",
+        "   ",
+        "a",
+        '"rain jacket"',
+        "men's 'parka'",
+        "*",
+        "?",
+        "\\",
+        "%",
+        "_",
+        "{}",
+        '{"query":{"match_all":{}}}',
+        "🔥",
+        "🔥 parka",
+        ("rain " * 39).strip(),
+        "a" * 64,
+    ]
+    for q in queries:
+        for mode in ("keyword", "hybrid"):
+            res = first.get("/api/products", params={"q": q, "mode": mode, "include_facets": False})
+            assert res.status_code == 200, (q, mode, res.status_code, res.text)
+        res = first.get("/api/products", params={"q": q, "sort": "price_asc", "groups": "category"})
+        assert res.status_code == 200, (q, "price_asc", res.status_code, res.text)
+        sug = first.get("/api/suggest", params={"q": q})
+        assert sug.status_code == 200, (q, "suggest", sug.status_code, sug.text)
+    for q in ("kestrel p", "1004", "TT-OWR-10000"):
+        sug = first.get("/api/suggest", params={"q": q})
+        assert sug.status_code == 200, (q, "suggest", sug.status_code, sug.text)
+    # Single words longer than 64 characters are refused by fuzziness (HTTP 400, never 500).
+    for long_q in ("a" * 100, "TT-OWR-" + "9" * 60):
+        res = first.get("/api/products", params={"q": long_q, "include_facets": False})
+        assert res.status_code in (200, 400), (long_q, res.status_code, res.text)
+        assert first.get("/api/suggest", params={"q": long_q}).status_code == 200
+
+
+def test_words_with_digits(shops):
+    first, _, _ = shops
+    for q in ("32L pack", "mx4410"):
+        for mode in ("keyword", "hybrid"):
+            res = first.get("/api/products", params={"q": q, "mode": mode, "include_facets": False})
+            assert res.status_code == 200, (q, mode, res.status_code, res.text)
+        res = first.get("/api/products", params={"q": q, "sort": "price_asc", "groups": "category"})
+        assert res.status_code == 200, (q, "price_asc", res.status_code, res.text)
+        sug = first.get("/api/suggest", params={"q": q})
+        assert sug.status_code == 200, (q, "suggest", sug.status_code, sug.text)

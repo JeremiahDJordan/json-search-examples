@@ -55,7 +55,10 @@ class Library:
         self.loaded = session.prepare("SELECT ready FROM imports WHERE version=?")
         self.previous = session.prepare("SELECT passages FROM facets WHERE collection=? AND source=?")
         self.delete = session.prepare("DELETE FROM passages WHERE id=?")
-        self.search = session.prepare("SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20")
+        self.search = session.prepare(
+            "SELECT id, doc FROM passages WHERE expr(passages_json, ?) "
+            "ORDER BY (doc.title^2, doc.heading^3, doc.text) BM25 OF ? "
+            "LIMIT 20 WITH bm25_options = {'operator': 'OR', 'tie_breaker': 0.3}")
         self.nearest = session.prepare(
             "SELECT id, doc FROM passages WHERE expr(passages_json, ?) ORDER BY embedding ANN OF ? LIMIT 20")
         self.nearest.consistency_level = ConsistencyLevel.LOCAL_ONE

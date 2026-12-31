@@ -29,11 +29,14 @@ class Search:
         return [row.id for row in rows]
 
     def retrieve(self, question):
-        expression = {"filter": self.filters} if self.filters else {}
-        sort = {"$search": {"query": question, "tie_breaker": 0.3, "path": {"title": 2, "heading": 3, "text": 1}}}
-        words = self.read("Words", self.library.search, json.dumps({**expression, "sort": sort}, ensure_ascii=False))
+        if self.filters:
+            clauses = [{"term": {key: value}} for key, value in self.filters.items()]
+            expression = json.dumps({"query": {"bool": {"filter": clauses}}}, ensure_ascii=False)
+        else:
+            expression = "{}"
+        words = self.read("Words", self.library.search, expression, question)
         vector = next(encoder().query_embed(question))
-        meaning = self.read("Meaning", self.library.nearest, json.dumps(expression, ensure_ascii=False), vector.tolist())
+        meaning = self.read("Meaning", self.library.nearest, expression, vector.tolist())
         return words, meaning, fuse(words, meaning)
 
     def context(self, ranking):

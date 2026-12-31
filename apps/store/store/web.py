@@ -73,7 +73,7 @@ def page():
 @routes.get("/api/suggest")
 def suggestions(request: Request, q: str = Query(max_length=200)):
     db = database(request)
-    hits = db.top(suggest(q.strip()), 6) if len(q.strip()) >= 2 else []
+    hits = suggest(db, q.strip()) if len(q.strip()) >= 2 else []
     return {"suggestions": [{k: p[k] for k in ("sku", "name", "brand", "price")} for p in hits],
             "trace": db.trace}
 
@@ -129,5 +129,6 @@ def update(request: Request, sku: str, change: Inventory):
     fields = dict(price=float(change.price), stock=change.stock, in_stock=change.stock > 0)
     product.update(fields)
     db.run("update", product, sku)
-    hits = db.top({"filter": {"sku": sku, **fields}}, 1)
+    rows = db.run("verify", sku, fields["price"], fields["stock"], fields["in_stock"])
+    hits = [json.loads(row.doc) for row in rows.current_rows]
     return {"product": product, "verified_in_search": hits == [product], "trace": db.trace}

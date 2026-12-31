@@ -13,12 +13,12 @@ from fastapi import HTTPException
 from store.data import BRANDS, CATEGORY_LABELS, COLORS, SIZES
 
 SORT = {
-    "price_asc": {"price": 1, "rating": -1},
-    "price_desc": {"price": -1, "rating": -1},
-    "newest": {"created_at": -1},
-    "rating": {"rating": -1, "review_count": -1},
+    "price_asc": [{"price": "asc"}, {"rating": "desc"}],
+    "price_desc": [{"price": "desc"}, {"rating": "desc"}],
+    "newest": [{"created_at": "desc"}],
+    "rating": [{"rating": "desc"}, {"review_count": "desc"}],
 }
-FUZZY = {"maxEdits": 2, "prefixLength": 1}
+FUZZY = {"fuzziness": "AUTO", "prefix_length": 1}
 BANDS = {"Under $50": (None, 50), "$50 to under $120": (50, 120),
          "$120 to under $250": (120, 250), "$250+": (250, None)}
 SPECS = {
@@ -38,59 +38,66 @@ MAX_RANKED = 1000
 COUNT_DEADLINE_S = 0.2
 
 
-def sku_pattern(q):
+def sku_code(q):
     # A capacity like 32L is a size. Product numbers have a prefix or a numeric fragment.
     if re.fullmatch(r"(?:TT(?:-[A-Z]{0,3}(?:-[A-Z0-9]*)?)?|[A-Z]{3}-[0-9]+|[0-9]{3,})", q.upper()):
-        return {"$like": f"%{q.upper()}%"}
+        return q.upper()
 
 
 def filters(selection):
-    result = {}
+    clauses = []
     for key, value in selection.items():
         if key == "price":
             low, high = BANDS[value]
-            result["price"] = {op: n for op, n in (("$gte", low), ("$lt", high)) if n is not None}
+            bounds = {op: n for op, n in (("gte", low), ("lt", high)) if n is not None}
+            clauses.append({"range": {"price": bounds}})
         elif key in ("rating", "specs.waterproof_mm", "specs.volume_l"):
-            result[key] = {"$gte": value}
+            clauses.append({"range": {key: {"gte": value}}})
         else:
-            result[{"size": "sizes", "color": "colors"}.get(key, key)] = value
-    return result
+            field = {"brand": "brand.keyword", "size": "sizes", "color": "colors"}.get(key, key)
+            clauses.append({"term": {field: value}})
+    return clauses
 
 
 def expression(q, selection, sort, sku=None, meaning=False):
     where = filters(selection)
-    order = SORT.get(sort, SORT["rating"])
+    must = []
     if sku:
-        where["sku"] = sku
+        where.append(sku)
     elif q.upper() in SIZES["packs"]:
-        if "sizes" in where:
-            where = {"$and": [where, {"sizes": q.upper()}]}
-        else:
-            where["sizes"] = q.upper()
+        where.append({"term": {"sizes": q.upper()}})
     elif q:
-        words = {"query": q, "matchCriteria": "any" if meaning else "all", "fuzzy": FUZZY}
-        if sort == "relevance":
-            order = {"$search": {**words, "path": "all"}}
-        else:
-            where["all"] = {"$match": words}
-    return {"filter": where, "sort": order} if where else {"sort": order}
+        must.append({"match": {"all": {"query": q, "operator": "or" if meaning else "and", **FUZZY}}})
+    result = {}
+    if where or must:
+        body = {}
+        if where:
+            body["filter"] = where
+        if must:
+            body["must"] = must
+        result["query"] = {"bool": body}
+    if sort != "relevance" or not must:
+        result["sort"] = SORT.get(sort, SORT["rating"])
+    return result
 
 
-def suggest(q):
-    sku = sku_pattern(q)
-    if sku:
-        return {"filter": {"sku": sku}, "sort": SORT["rating"]}
-    return {"sort": {"$search": {"query": q, "path": {"name": 3, "brand": 2},
-                                  "prefix": True, "matchCriteria": "all"}}}
+def suggest(db, q):
+    code = sku_code(q)
+    if code:
+        return [json.loads(row.doc) for row in db.run("suggest_sku", f"%{code}%").current_rows]
+    return [json.loads(row.doc) for row in db.run("suggest", q).current_rows]
 
 
 def similar(db, product, embedding, same_category):
     price = product["price"]
-    where = {"in_stock": True, "_id": {"$ne": product["sku"]},
-             "price": {"$gte": round(price * .5, 2), "$lte": round(price * 1.6, 2)}}
+    clauses = [
+        {"term": {"in_stock": True}},
+        {"range": {"price": {"gte": round(price * .5, 2), "lte": round(price * 1.6, 2)}}},
+    ]
     if same_category:
-        where["category"] = product["category"]
-    return db.nearest(where, embedding, limit=6, rerank_k=60)
+        clauses.append({"term": {"category": product["category"]}})
+    query = {"query": {"bool": {"filter": clauses, "must_not": [{"ids": {"values": [product["sku"]]}}]}}}
+    return db.nearest(query, embedding, limit=6, rerank_k=60)
 
 
 def choices(category):
@@ -131,7 +138,9 @@ def facets(db, q, selection, sku, groups):
                 trial = {**selection, key: value}
                 if key == "category" and value != selection.get("category"):
                     trial = {k: v for k, v in trial.items() if k != "size" and not k.startswith("specs.")}
-                group_filters.append(expression(q, trial, "rating", sku)["filter"])
+                body = expression(q, trial, "rating", sku)["query"]["bool"]
+                clauses = body.get("filter", []) + body.get("must", [])
+                group_filters.append({"query": {"bool": {"filter": clauses}}})
             for option, text in zip(options, db.count_group(group_filters)):
                 option["count"] = text
         result[key] = options
@@ -140,7 +149,9 @@ def facets(db, q, selection, sku, groups):
 
 def hybrid(db, q, selection):
     text = db.top(expression(q, selection, "relevance", meaning=True), 60)
-    nearest = db.nearest(filters(selection), db.encoder.query(q).tolist(), limit=60, rerank_k=300)
+    clauses = filters(selection)
+    nearest_expr = {"query": {"bool": {"filter": clauses}}} if clauses else {}
+    nearest = db.nearest(nearest_expr, db.encoder.query(q).tolist(), limit=60, rerank_k=300)
 
     # Reciprocal rank fusion gives each list an equal vote, independent of the score scale.
     scores = Counter()
@@ -154,10 +165,10 @@ def hybrid(db, q, selection):
 
 
 def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=False):
-    sku = sku_pattern(q)
+    code = sku_code(q)
     capacity = q.upper() in SIZES["packs"]
-    meaning = bool(q and not sku and not capacity and mode == "hybrid" and sort == "relevance")
-    used = "hybrid" if meaning else "sku" if sku else "size" if capacity else "keyword"
+    meaning = bool(q and not code and not capacity and mode == "hybrid" and sort == "relevance")
+    used = "hybrid" if meaning else "sku" if code else "size" if capacity else "keyword"
     key = json.dumps([q, selection, sort, used, page_size], sort_keys=True)
     previous = None
     if cursor is not None:
@@ -166,10 +177,11 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
             raise HTTPException(410, "This page link expired or the filters changed. Restart the search.")
 
     fuzzy = previous.fuzzy if previous else False
-    if sku and not previous and len(q) >= 5:
-        fuzzy = not db.run("count_capped", {"filter": {"sku": sku}}, 1).one()
-    if fuzzy:
-        sku = {"$fuzzy": {"value": q.upper(), **FUZZY}}
+    if code and not previous and len(q) >= 5:
+        fuzzy = not db.run("sku_exists", f"%{code}%").one()
+    sku = None
+    if code:
+        sku = {"fuzzy": {"sku": {"value": code, **FUZZY}}} if fuzzy else {"wildcard": {"sku": f"*{code}*"}}
 
     result = {"mode_used": used, "fuzzy": fuzzy, "next_cursor": None, "products": []}
     if not cursor and groups is not None:
@@ -183,11 +195,11 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
         if previous:
             # Keep the original ranking but read current prices and stock.
             ranked = json.loads(previous.remaining)
-            ids = [sku for sku, _ in ranked[:page_size]]
-            where = {**filters(selection), "_id": {"$in": ids}}
-            rows = db.top({"filter": where}, len(ids))
+            ids = [item for item, _ in ranked[:page_size]]
+            clauses = filters(selection) + [{"ids": {"values": ids}}]
+            rows = db.top({"query": {"bool": {"filter": clauses}}}, len(ids))
             by_id = {p["sku"]: p for p in rows}
-            products = [dict(by_id[sku], sources=sources) for sku, sources in ranked[:page_size] if sku in by_id]
+            products = [dict(by_id[item], sources=sources) for item, sources in ranked[:page_size] if item in by_id]
         else:
             products = hybrid(db, q, selection)
             ranked = [(p["sku"], p["sources"]) for p in products]
@@ -197,13 +209,14 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
     else:
         state = previous.state if previous else None
         expr = expression(q, selection, sort, sku)
-        if "$search" in expr["sort"]:
+        ranked = "sort" not in expr
+        if ranked:
             rows = db.run("top", expr, MAX_RANKED, size=page_size, state=state)
         else:
             rows = db.run("browse", expr, size=page_size, state=state)
         products = [json.loads(row.doc) for row in rows.current_rows]
         state = rows.paging_state
-        result["capped"] = "$search" in expr["sort"] and position + len(products) >= MAX_RANKED
+        result["capped"] = ranked and position + len(products) >= MAX_RANKED
 
     result["products"] = products
     if state or remaining:
@@ -216,6 +229,13 @@ def browse(db, q, selection, sort, mode, page_size, cursor, groups, facets_only=
 STATEMENTS = {
     "browse": "SELECT doc FROM gear WHERE expr(gear_search, ?)",
     "top": "SELECT doc FROM gear WHERE expr(gear_search, ?) LIMIT ?",
+    "suggest": "SELECT doc FROM gear ORDER BY (doc.name^3, doc.brand^2) BM25 OF ? "
+               "LIMIT 6 WITH bm25_options = {'prefix': 'true'}",
+    "suggest_sku": "SELECT doc FROM gear WHERE doc.sku LIKE ? "
+                   "ORDER BY doc.rating DESC, doc.review_count DESC LIMIT 6",
+    "sku_exists": "SELECT id FROM gear WHERE doc.sku LIKE ? LIMIT 1",
+    "verify": "SELECT doc FROM gear WHERE doc.sku = (text) ? AND doc.price = (double) ? "
+              "AND doc.stock = (int) ? AND doc.in_stock = (boolean) ? LIMIT 1",
     "nearest": "SELECT doc FROM gear WHERE expr(gear_search, ?) ORDER BY embedding ANN OF ? "
                "LIMIT ? WITH ann_options = {'rerank_k': ?}",
     "count": "SELECT count(*) FROM gear WHERE expr(gear_search, ?)",
@@ -256,8 +276,7 @@ class Queries:
         deadline = start + COUNT_DEADLINE_S
         pending = []
         if COUNT_DEADLINE_S > 0:
-            for where in group_filters:
-                expr = {"filter": where}
+            for expr in group_filters:
                 bound = self.statements["count"].bind([json.dumps(expr, separators=(",", ":"))])
                 done = threading.Event()
                 box = []
@@ -272,7 +291,7 @@ class Queries:
                 )
                 pending.append((expr, done, box))
         else:
-            pending = [({"filter": where}, None, None) for where in group_filters]
+            pending = [(expr, None, None) for expr in group_filters]
 
         counts = []
         for expr, done, box in pending:
@@ -296,6 +315,5 @@ class Queries:
     def top(self, expr, limit):
         return [json.loads(row.doc) for row in self.run("top", expr, limit, size=limit).current_rows]
 
-    def nearest(self, where, embedding, *, limit, rerank_k):
-        expression = {"filter": where} if where else {}
+    def nearest(self, expression, embedding, *, limit, rerank_k):
         return [json.loads(row.doc) for row in self.run("nearest", expression, embedding, limit, rerank_k)]

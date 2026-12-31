@@ -17,6 +17,14 @@ async function request(url, options) {
   return data
 }
 
+function formatTraceValue(value) {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return JSON.stringify(value)
+  const raw = JSON.stringify(value, null, 2)
+  // Keep small leaf clauses (term, range, ids, sort entries) on one line so deeper queries fit in the drawer.
+  return raw.replace(/\{\n\s+("[^{}\[\]]+"): (\{[^{}\[\]]+\}|\[[^\[\]]+\]|[^{}\[\]\n]+)\n\s+\}/g,
+    (_, k, v) => `{${k}: ${v.replace(/\s*\n\s*/g, " ")}}`)
+}
+
 function trace(records, label) {
   const elapsed = records.reduce((sum, row) => sum + row.ms, 0)
   $("trace-btn-meta").textContent = `${records.length} · ${Math.round(elapsed)} ms`
@@ -29,7 +37,7 @@ function trace(records, label) {
     panel.innerHTML = `<summary>${escape(name)} · ${ms} ms · ${rows} rows returned</summary>
       <button class="btn btn-sm">Copy</button> ${fetch_size ? "Page size " + fetch_size : ""}
       <pre class="code-block"></pre>`
-    const text = cql + "\n" + JSON.stringify(values, null, 2)
+    const text = cql + "\n" + values.map(formatTraceValue).join("\n")
     panel.querySelector("pre").textContent = text
     panel.querySelector("button").onclick = async event => {
       const button = event.currentTarget

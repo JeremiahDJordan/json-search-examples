@@ -57,39 +57,54 @@ SELECT doc FROM gear WHERE expr(gear_search, ?)
 ORDER BY embedding ANN OF ? LIMIT ? WITH ann_options = {'rerank_k': ?}
 ```
 
-1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `$search` sort ranks matches against the collecting path `all`, which combines `name`, `brand`, `tags`, `subcategory` and `description` into one analyzed field. All words must match, even across those sources. The English analyzer stems plurals. The shop has no phrase search, so an empty `phrase_paths` leaves the positions of the words out of the index. Fuzzy matching permits two edits after the first character.
+1. **Keywords.** [Kestrel parkas](http://127.0.0.1:31452/?q=Kestrel+parkas) calls `expression`. A `match` clause in `bool.must` ranks matches against the collecting path `all`, which combines `name`, `brand`, `tags`, `subcategory` and `description` into one analyzed field. With `"operator": "and"`, all words must match, even across those sources. The English analyzer stems plurals. The shop has no phrase search, so an empty `phrase_paths` leaves the positions of the words out of the index. `"fuzziness": "AUTO"` with `"prefix_length": 1` allows up to two edits after the first character, with lower limits on short words.
 
 ```json
 {
-  "sort": {"$search": {
-    "query": "Kestrel parkas",
-    "matchCriteria": "all",
-    "fuzzy": {"maxEdits": 2, "prefixLength": 1},
-    "path": "all"
-  }}
+  "query": {
+    "bool": {
+      "must": [{
+        "match": {
+          "all": {
+            "query": "Kestrel parkas",
+            "operator": "and",
+            "fuzziness": "AUTO",
+            "prefix_length": 1
+          }
+        }
+      }]
+    }
+  }
 }
 ```
 
-Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=price_asc). The words move to a `$match` filter so `sort` can order by price and break ties by rating. Top-rated views order by rating and then review count.
+Try [two typos sorted by price](http://127.0.0.1:31452/?q=wterproof+prka&sort=price_asc). The `match` clause stays in `bool.must` and a `sort` array orders matches by price, breaking ties by rating. Top-rated views order by rating and then review count.
 
 ```json
 {
-  "filter": {
-    "all": {"$match": {
-      "query": "wterproof prka",
-      "matchCriteria": "all",
-      "fuzzy": {"maxEdits": 2, "prefixLength": 1}
-    }}
+  "query": {
+    "bool": {
+      "must": [{
+        "match": {
+          "all": {
+            "query": "wterproof prka",
+            "operator": "and",
+            "fuzziness": "AUTO",
+            "prefix_length": 1
+          }
+        }
+      }]
+    }
   },
-  "sort": {"price": 1, "rating": -1}
+  "sort": [{"price": "asc"}, {"rating": "desc"}]
 }
 ```
 
-2. **Suggestions and numbers.** Type `stormr` to search word prefixes on the unstemmed name and brand paths. Product-number fragments use `$like` on SKU. At five characters or more, a key-only lookup checks whether the number exists before applying filters. Only a missing number triggers `$fuzzy`. Try [a mistyped number](http://127.0.0.1:31452/?q=TT-OWR-44496). Known capacities such as `32L` match the sizes array.
-3. **Filters.** In [Outerwear](http://127.0.0.1:31452/?category=outerwear) open Insulation and pick Merino. `filters` produces a nested path condition on `specs.insulation`. Choosing a different category clears size and category-specific options. Other groups replace their own selection while retaining all others. Price bands include the lower bound and exclude the upper bound.
-4. **Meaning.** Try [a rainy hike](http://127.0.0.1:31452/?q=something+warm+for+a+rainy+hike&mode=hybrid). Only text queries sorted by relevance can combine rankings. `hybrid` asks for 60 text hits with any word and 60 vector neighbors with 300 candidates under the same filters. Each list contributes `1 / (60 + rank)` per product, starting at rank 1. The combined list has at most 120 items. Field sorting switches back to all-word keyword search. Hybrid hides counts because a lexical count would miss vector-only hits.
-5. **Similar items.** [A product](http://127.0.0.1:31452/product/TT-OWR-10000) takes one primary-key read and one vector search. `similar` uses the saved vector, excludes the current ID and filters by availability, price and optionally category before choosing six neighbors from 60 candidates.
-6. **Edits.** [Edit that product](http://127.0.0.1:31452/admin?sku=TT-OWR-10000). The app reads the document, changes the price, stock and availability together, then searches for all three fields and the SKU. Look at the three statements before starting another search. Right after an edit, a vector search such as search by meaning or similar items can still miss the change, because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it. Already open pages need a refresh. Concurrent editors can overwrite each other.
+2. **Suggestions and numbers.** Suggestions use fixed CQL statements. Type `stormr` to run `ORDER BY (doc.name^3, doc.brand^2) BM25 OF ? LIMIT 6 WITH bm25_options = {'prefix': 'true'}` against the unstemmed typing paths. Product-number suggestions run `WHERE doc.sku LIKE ? ORDER BY doc.rating DESC, doc.review_count DESC LIMIT 6`. In the catalog, product-number fragments use `wildcard` on `sku`. At five characters or more, `SELECT id FROM gear WHERE doc.sku LIKE ? LIMIT 1` checks whether the number exists before applying filters. Only a missing number switches to `fuzzy` on `sku`. Try [a mistyped number](http://127.0.0.1:31452/?q=TT-OWR-44496). Known capacities such as `32L` match the `sizes` array with a `term` filter.
+3. **Filters.** In [Outerwear](http://127.0.0.1:31452/?category=outerwear) open Insulation and pick Merino. `filters` appends OpenSearch `term` and `range` clauses to `bool.filter`, including nested paths such as `specs.insulation`. Because `brand` is an analyzed text path, whole-value brand filters use `brand.keyword`. Choosing a different category clears size and category-specific options. Other groups replace their own selection while retaining all others. Price bands use `gte` for the lower bound and `lt` for the upper bound.
+4. **Meaning.** Try [a rainy hike](http://127.0.0.1:31452/?q=something+warm+for+a+rainy+hike&mode=hybrid). Only text queries sorted by relevance can combine rankings. `hybrid` asks for 60 text hits with `"operator": "or"` and 60 vector neighbors with 300 candidates under the same filters. Each list contributes `1 / (60 + rank)` per product, starting at rank 1. The combined list has at most 120 items. Field sorting switches back to all-word keyword search. Hybrid hides counts because a lexical count would miss vector-only hits.
+5. **Similar items.** [A product](http://127.0.0.1:31452/product/TT-OWR-10000) takes one primary-key read and one vector search. `similar` uses the saved vector, excludes the current ID with `bool.must_not` and `ids`, and filters by availability, price range and optionally category before choosing six neighbors from 60 candidates.
+6. **Edits.** [Edit that product](http://127.0.0.1:31452/admin?sku=TT-OWR-10000). The app reads the document, changes the price, stock and availability together, then verifies the index with a CQL path query (`WHERE doc.sku = (text) ? AND doc.price = (double) ? AND doc.stock = (int) ? AND doc.in_stock = (boolean) ? LIMIT 1`). Look at the three statements before starting another search. Right after an edit, a vector search such as search by meaning or similar items can still miss the change, because it asks only one replica, which may not have it yet. A read by key at LOCAL_QUORUM shows it. Already open pages need a refresh. Concurrent editors can overwrite each other.
 
 | A product | How made, for a search by meaning |
 | --- | --- |

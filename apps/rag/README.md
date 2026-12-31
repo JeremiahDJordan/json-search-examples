@@ -4,7 +4,7 @@
 
 Follow the [container quick start](../../README.md#quick-start) and open [Folio on port 31451](http://127.0.0.1:31451/).
 Click **How do I list snapshots?** to ask about the Apache Cassandra 5.0 documentation. Open a citation to read the passage
-and follow its link to the section on the Apache Cassandra site. Then expand **What happened** to inspect the CQL and the bound JSON. Switch to **Workshop** to try
+and follow its link to the section on the Apache Cassandra site. Then expand **What happened** to inspect the CQL and the bound values. Switch to **Workshop** to try
 the same queries on three passages. **Add document** accepts a Markdown or text file or pasted text.
 Use a new collection name or add to one you made.
 
@@ -103,27 +103,23 @@ git -C "$CASSANDRA_REPO" archive --format=tar.gz cassandra-5.0.9 LICENSE.txt NOT
 
 1. [web/app.js](web/app.js) sends **How do I list snapshots?** and the current filters to
    `POST /ask`. [app.py](app.py) keeps collection and any selected section and kind.
-2. [search.py](search.py) passes the full question to the English analyzer. It binds the
-   following JSON string to the single marker of a prepared statement. The weights give a match
-   in a heading more influence than a match in the body. With `tie_breaker`, a word that is in
-   the heading and in the body adds 30% of its score in the body, too.
+2. [search.py](search.py) binds the filter in OpenSearch's query language to `expr(passages_json, ?)` and
+   binds the full question to `BM25 OF ?`. The English analyzer stems words and drops common ones.
+   The weights give a match in a heading more influence than a match in the body. With `operator: OR`,
+   passages matching any word qualify, and with `tie_breaker: 0.3`, a word in both the heading and the
+   body adds 30% of its body score too.
 
 ```cql
-SELECT id, doc FROM passages WHERE expr(passages_json, ?) LIMIT 20
+SELECT id, doc FROM passages WHERE expr(passages_json, ?)
+ORDER BY (doc.title^2, doc.heading^3, doc.text) BM25 OF ?
+LIMIT 20 WITH bm25_options = {'operator': 'OR', 'tie_breaker': 0.3}
 ```
 
 ```json
-{
-  "filter": {"collection": "Apache Cassandra"},
-  "sort": {"$search": {
-    "query": "How do I list snapshots?",
-    "tie_breaker": 0.3,
-    "path": {"title": 2, "heading": 3, "text": 1}
-  }}
-}
+{"query": {"bool": {"filter": [{"term": {"collection": "Apache Cassandra"}}]}}}
 ```
 
-3. The encoder turns the question into 384 numbers. Folio binds the same filter as the first
+3. The encoder turns the question into 384 numbers. Folio binds the same filter JSON as the first
    value and the list of floats as the second, and runs this statement at `LOCAL_ONE`. The **Meaning** row shows both. The times include
    reading the rows and exclude embedding and answer generation.
 
@@ -144,17 +140,19 @@ ORDER BY embedding ANN OF ? LIMIT 20
    each distinct source once at the end. Check the passages before relying on the answer.
 
 Try **Workshop** next. Choose **Schedule** under **Section** and ask **Where is the workshop?**
-The words search below can find the Copper Room. The same filter on the vector search keeps
-the packing list out of both rankings.
+Both the words search and the vector search bind the same filter below, keeping the packing list
+out of both rankings so the Copper Room rises to the top.
 
 ```json
 {
-  "filter": {"collection": "Workshop", "section": "Schedule"},
-  "sort": {"$search": {
-    "query": "Where is the workshop?",
-    "tie_breaker": 0.3,
-    "path": {"title": 2, "heading": 3, "text": 1}
-  }}
+  "query": {
+    "bool": {
+      "filter": [
+        {"term": {"collection": "Workshop"}},
+        {"term": {"section": "Schedule"}}
+      ]
+    }
+  }
 }
 ```
 

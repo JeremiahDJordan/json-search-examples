@@ -65,11 +65,13 @@ function showTrace(steps) {
     const title = node('summary', label)
     title.append(' ', node('small', count + (count === 1 ? ' passage' : ' passages') + ' · ' + ms + ' ms'))
     item.append(title, node('pre', cql))
-    const [value, vector] = bound
-    const text = typeof value === 'string' ? value : JSON.stringify(value)
-    item.append(node('small', 'Bound value'), node('pre', text))
-    if (vector) {
-      item.append(node('small', 'Embedding (' + vector.length + ' floats)'), node('pre', '[' + vector.join(', ') + ']'))
+    for (const value of bound) {
+      if (Array.isArray(value) && typeof value[0] === 'number') {
+        item.append(node('small', 'Embedding (' + value.length + ' floats)'), node('pre', '[' + value.join(', ') + ']'))
+      } else {
+        const text = typeof value === 'string' ? value : JSON.stringify(value)
+        item.append(node('small', 'Bound value'), node('pre', text))
+      }
     }
     $('steps').append(item)
   }
